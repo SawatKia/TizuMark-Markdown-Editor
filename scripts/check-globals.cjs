@@ -28,6 +28,7 @@ const KNOWN_GLOBALS = new Set([
   'FindReplace',
   'PreviewPost',
   'TMMermaidThemes',
+  'TMExtensions', // 内置扩展注册表（2026-11 新增）
   'PreviewWindow',
   'TauriApi',
   'ImageProcessor', // P1-1 新增：processImages 抽离为纯模块

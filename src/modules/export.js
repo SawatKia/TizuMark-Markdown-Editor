@@ -488,7 +488,7 @@
         if (typeof mermaid === 'undefined' || !mermaidContainers.length) return;
         this._lightMermaidTouched = true;
         // Exports use the light (paper-safe) variant of the chosen theme; the preview button must not leak
-        clone.querySelectorAll('.mermaid-theme-btn').forEach(el => el.remove());
+        clone.querySelectorAll('.mermaid-theme-btn, .tm-color-swatch').forEach(el => el.remove());
         mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, false, { startOnLoad: false, securityLevel: 'loose', fontFamily: fontFamily || '-apple-system, sans-serif', themeVariables: { fontSize: '14px' } }));
         for (let i = 0; i < mermaidContainers.length; i++) {
           const code = (mermaidContainers[i].getAttribute('data-code') || mermaidContainers[i].textContent || '').trim();
@@ -840,7 +840,7 @@
           // Light variant of the chosen theme (Word is paper)
           try { mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, false, { startOnLoad: false, securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } })); } catch (e) { console.error('[export] mermaid.initialize 失败（不影响导出）:', e); }
         }
-        clone.querySelectorAll('.mermaid-theme-btn').forEach(el => el.remove());
+        clone.querySelectorAll('.mermaid-theme-btn, .tm-color-swatch').forEach(el => el.remove());
         const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
         for (let mi = 0; mi < mermaidContainers.length; mi++) {
           const container = mermaidContainers[mi];
@@ -1031,7 +1031,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
 
-          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn, .tm-color-swatch').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           // 摘掉 KaTeX 的 MathML 副本（不依赖 clip-path 隐藏，详见 _stripKatexMathml）
@@ -1415,7 +1415,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
   
-          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn, .tm-color-swatch').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
   
@@ -1551,7 +1551,7 @@
             try {
               const minimal = document.createElement('div');
               minimal.innerHTML = this.preview ? this.preview.innerHTML : '';
-              minimal.querySelectorAll('script,style,link,.mermaid-theme-btn').forEach((el) => el.remove());
+              minimal.querySelectorAll('script,style,link,.mermaid-theme-btn, .tm-color-swatch').forEach((el) => el.remove());
               const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' +
                 minimal.innerHTML + '</body></html>';
               const buf = await this._convertHtmlToDocxBuffer(html);
@@ -1654,7 +1654,7 @@
 
           // ---- 1) 离屏宿主：在本文档内，样式与阅读模式同源，用于度量与图片内联 ----
           const source = this.preview.cloneNode(true);
-          source.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
+          source.querySelectorAll('.copy-btn, .mermaid-theme-btn, .tm-color-swatch').forEach(el => el.remove());
           const abbrData = source.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           this._stripKatexMathml(source);
@@ -2139,7 +2139,7 @@
       // PrintToPdf 与回退系统打印两条路径共用，避免口径分叉。
       async _preparePdfClone() {
         const clone = this.preview.cloneNode(true);
-        clone.querySelectorAll('.copy-btn, .mermaid-theme-btn, #abbr-data').forEach(el => el.remove());
+        clone.querySelectorAll('.copy-btn, .mermaid-theme-btn, .tm-color-swatch, #abbr-data').forEach(el => el.remove());
         // 摘掉 KaTeX 的 MathML 副本：打印管线一旦不认 clip-path，它就会平铺成第二份公式文本
         this._stripKatexMathml(clone);
         await this._inlineImagesForExport(clone, this.activeTab.filePath);

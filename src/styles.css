@@ -9046,3 +9046,18 @@ body.custom-bg-active #preview {
 [data-theme="dark"] .preview-content img {
   background: repeating-conic-gradient(#c9cdd4 0% 25%, #9aa0aa 0% 50%) 50% / 20px 20px;
 }
+
+/* 内置扩展「颜色预览」：十六进制颜色前的小色块（纯装饰，不可选中/复制，导出时移除） */
+.tm-color-swatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 2px;
+  vertical-align: middle;
+  border: 1px solid var(--text-secondary);
+  border-radius: 2px;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}

@@ -145,6 +145,8 @@
         setRowLabel('set-mermaid-auto-style', t('mermaidAutoStyle'));
         const masHint = document.querySelector('#setting-mermaid-auto-style-hint .hint-text');
         if (masHint) masHint.textContent = t('mermaidAutoStyleHint');
+        setSectionTitle('set-extensions-list', t('extensions'));
+        if (this.renderExtensionsSettings) this.renderExtensionsSettings();
         setRowLabel('set-mermaid-theme', t('mermaidThemeLabel'));
         const mthHint = document.querySelector('#setting-mermaid-theme-hint .hint-text');
         if (mthHint) mthHint.textContent = t('mermaidThemeHint');

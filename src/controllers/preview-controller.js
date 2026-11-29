@@ -265,6 +265,8 @@
         // CSS 默认 overflow-y:hidden（避免 Windows always-show 滚动条轨道在短代码块上出现），
         // 仅真溢出才显式 auto；codeScroll=false 时跳过，由 CSS(.code-no-scroll) 撑开高度。
         RenderPost.applyCodeScrollOverflow(this.app.preview, { codeScroll: this.app.settings && this.app.settings.codeScroll });
+        // 内置扩展的渲染后 DOM 钩子（如颜色预览色块）；扩展全关时为空操作
+        if (typeof TMExtensions !== 'undefined') TMExtensions.decorateDom(this.app.preview);
 
         // 等待浏览器完成布局后再测量元素位置
         await nextFrame();

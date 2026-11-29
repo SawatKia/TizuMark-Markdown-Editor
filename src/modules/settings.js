@@ -39,6 +39,7 @@
          clearTabsOnQuit: false, // 退出应用时不保存标签会话，下次打开总是空白
           mermaidAutoStyle: true, // Mermaid 流程图无样式时自动配色
           mermaidTheme: 'classic', // Mermaid color theme id (see TMMermaidThemes)
+          extensions: {}, // 内置扩展开关 { [id]: boolean }；缺省回退到各扩展的 defaultOn（见 TMExtensions）
           autoSaveRetentionDays: 30, // 自动保存版本保留天数，超期自动删除
           showDotFolders: false, // 文件树显示以 . 开头的文件夹（如 .github、.notes）
           autoSaveRecoveredRetentionDays: 7, // 已恢复过的自动保存版本保留天数
@@ -110,6 +111,15 @@
             merged.previewAlign = saved && saved.previewJustify === true ? 'justify' : defaults.previewAlign;
           }
           delete merged.previewJustify;
+          // extensions：只保留布尔值（未注册的 id 无害，由 TMExtensions 忽略）
+          {
+            const ex = merged.extensions;
+            const clean = {};
+            if (ex && typeof ex === 'object' && !Array.isArray(ex)) {
+              for (const k of Object.keys(ex)) if (typeof ex[k] === 'boolean') clean[k] = ex[k];
+            }
+            merged.extensions = clean;
+          }
           // Unknown / stale Mermaid theme id falls back to the default
           if (typeof TMMermaidThemes !== 'undefined' && !TMMermaidThemes.list().includes(merged.mermaidTheme)) {
             merged.mermaidTheme = defaults.mermaidTheme;
@@ -141,6 +151,44 @@
         if (raw === null || raw === undefined) return null;
         if (typeof raw !== 'object' || Array.isArray(raw)) return null;
         return raw;
+      },
+      // 设置面板「扩展」分区：每个已注册扩展一行（开关 + 名称 + 一行说明）。
+      // 复选框只改 this.settings.extensions（应用式面板），点「应用/保存」后由 applySettings 对齐运行状态。
+      renderExtensionsSettings() {
+        const host = document.getElementById('set-extensions-list');
+        if (!host || typeof TMExtensions === 'undefined') return;
+        const t = (k) => this.t(k);
+        const map = (this.settings && this.settings.extensions) || {};
+        host.textContent = '';
+        for (const ext of TMExtensions.list()) {
+          const on = typeof map[ext.id] === 'boolean' ? map[ext.id] : ext.defaultOn;
+          const row = document.createElement('div');
+          row.className = 'settings-row';
+          row.setAttribute('data-ext-id', ext.id);
+          const label = document.createElement('label');
+          label.textContent = t(ext.nameKey);
+          const tg = document.createElement('label');
+          tg.className = 'toggle';
+          const input = document.createElement('input');
+          input.type = 'checkbox';
+          input.id = 'set-ext-' + ext.id;
+          input.setAttribute('data-ext-id', ext.id);
+          input.checked = on;
+          const slider = document.createElement('span');
+          slider.className = 'toggle-slider';
+          tg.appendChild(input);
+          tg.appendChild(slider);
+          const hint = document.createElement('p');
+          hint.className = 'form-hint';
+          const span = document.createElement('span');
+          span.className = 'hint-text';
+          span.textContent = t(ext.descKey);
+          hint.appendChild(span);
+          row.appendChild(label);
+          row.appendChild(tg);
+          row.appendChild(hint);
+          host.appendChild(row);
+        }
       },
       saveSettings() {
         try { localStorage.setItem('tizumark-settings', JSON.stringify(this.settings)); } catch {}
@@ -207,6 +255,7 @@
           this._selects.mermaidTheme.setValue(s.mermaidTheme || 'classic', true);
           this._selects.mermaidTheme.applyI18n(); // refresh swatches for the current light/dark mode
         }
+        this.renderExtensionsSettings();
         const asd = document.getElementById('set-autosave-days');
         if (asd) asd.value = s.autoSaveRetentionDays;
         const sdf = document.getElementById('set-show-dot-folders');
@@ -361,6 +410,14 @@
         });
         const ctoq = document.getElementById('set-clear-tabs-on-quit');
         if (ctoq) ctoq.addEventListener('change', (e) => { this.settings.clearTabsOnQuit = e.target.checked; });
+        const extHost = document.getElementById('set-extensions-list');
+        if (extHost) extHost.addEventListener('change', (e) => {
+          const el = e.target;
+          const id = el && el.getAttribute && el.getAttribute('data-ext-id');
+          if (!id || el.type !== 'checkbox') return;
+          if (!this.settings.extensions || typeof this.settings.extensions !== 'object') this.settings.extensions = {};
+          this.settings.extensions[id] = el.checked;
+        });
         const masInput = document.getElementById('set-mermaid-auto-style');
         if (masInput) masInput.addEventListener('change', (e) => { this.settings.mermaidAutoStyle = e.target.checked; });
         const asdInput = document.getElementById('set-autosave-days');
@@ -689,6 +746,13 @@
         // 「显示所有文件」开关切换后，重渲染文件树让过滤即时生效；
         // expandedFolders 集合保证展开态不丢
         if (this.workspaceFolder) this.renderFolderTree();
+        // 扩展开关：对齐每个内置扩展的运行状态（幂等），再按新状态重做预览装饰
+        if (typeof TMExtensions !== 'undefined') {
+          const before = TMExtensions.list().filter((e) => TMExtensions.isActive(e.id)).map((e) => e.id).join(',');
+          TMExtensions.apply();
+          const after = TMExtensions.list().filter((e) => TMExtensions.isActive(e.id)).map((e) => e.id).join(',');
+          if (before !== after && this.preview) TMExtensions.decorateDom(this.preview);
+        }
         // Mermaid theme changed in the panel: re-render diagrams (first call at startup only records it)
         const prevMt = this._appliedMermaidTheme;
         this._appliedMermaidTheme = s.mermaidTheme || 'classic';
@@ -704,6 +768,7 @@
         // 打开设置面板：备份当前设置快照。应用式：面板内改动只改内存与控件显示，
         // 点「应用/保存」才生效并落盘，未生效直接关闭（取消 / ×）时按快照恢复。
         this._settingsSnapshot = JSON.parse(JSON.stringify(this.settings));
+        this.renderExtensionsSettings();
         // 每次打开重置折叠状态：所有分类默认展开
         sd.querySelectorAll('.settings-section').forEach((sec) => sec.setAttribute('data-collapsed', 'false'));
         document.getElementById('settings-dialog').classList.remove('hidden');

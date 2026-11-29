@@ -118,6 +118,7 @@ class MarkdownEditor {
     this.initTabScroll();
     this.loadTheme();
     this.applySplitterRatio();
+    if (typeof TMExtensions !== 'undefined') TMExtensions.init(this);
     this.updatePreview();
     this.applyViewMode();
     this.updateMaximizeIcon();

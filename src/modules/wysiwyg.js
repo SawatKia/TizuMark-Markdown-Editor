@@ -1808,6 +1808,7 @@
       // 代码块滚动条：RenderPost 共享 stage（条件唯一来源，与阅读模式同一函数）。
       // 本 pass 由 flush 在 DOM 落定后调用，scrollHeight 读取强制同步回流，高度是准的。
       RenderPost.applyCodeScrollOverflow(node, { codeScroll: this.settings && this.settings.codeScroll });
+      if (typeof TMExtensions !== 'undefined') TMExtensions.decorateDom(node);
     },
 
     // 遮罩内容高度变化（公式/图片/Mermaid/TOC 就绪）后：刷新 CM 测量并补偿滚动，
