@@ -22,6 +22,11 @@
   /* 全局统一小三角（chevron-down）：原生 select 背景三角的唯一样式源（固定灰，无法继承主题色）。
      自定义 Select/FontPicker 用 .picker-caret 内联 SVG（与折叠标题 .collapse-caret 同源，继承主题色），不走背景图。 */
   --caret-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  /* 全局统一的展开/折叠 disclosure 图标：与文件目录 .tree-arrow 的 CHEVRON 同款
+     Lucide chevron-right（24×24 / stroke 2）。默认右指 = 折叠态；展开态旋转 90° 指向下。
+     大纲 .outline-toggle 用同一 SVG 的内联版本；CodeMirror 折叠槽是 addon 生成的空 div，
+     只能用 CSS mask 复用同一路径，再用 currentColor 让它跟随主题 / hover / active 变色。 */
+  --tm-disclosure: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
 }
 
 /* ========== 默认字体栈（不内置任何字体文件，全部为系统字体） ========== */
@@ -52,6 +57,10 @@
   --text-primary: #22262e;
   --text-secondary: #666d79;
   --border-color: #dfe2e8;
+  /* 强内容边界（表格网格/代码块盒/分割线/h2 下划线等）：亮色与 --border-color 同值；
+     暗色由文件末尾「暗色内容边界对比度」节提亮（issue #100 追加轮，WCAG 1.4.11
+     非文本组件 3:1 口径）。 */
+  --border-strong: var(--border-color);
   --accent-color: #2563eb;
   --accent-hover: #1e55d0;
   --accent-pressed: #1946ac;
@@ -283,7 +292,9 @@
   --bg-tab-active: #1a1c20;
   --text-primary: #d1d2d6;
   --text-secondary: #8e8f96;
-  --border-color: #32343c;
+  /* 2026-11-19 对比度追加轮：#32343c 在 #1a1c20 底上仅 1.37:1（表格边框/分割线
+     「看不清」的根因），提亮一档；内容边界另走 --border-strong（≈3.9:1，文件末尾） */
+  --border-color: #3e424c;
   --accent-color: #4a9eff;
   --accent-hover: #66b0ff;
   --accent-pressed: #2d86f0;
@@ -308,8 +319,9 @@
   --scrollbar-thumb: #383a42;
   --scrollbar-thumb-hover: #4c4e58;
   --preview-bg: #1a1c20;
-  --code-bg: #1f2126;
-  --find-bg: #1f2126;
+  /* 2026-11-19：#1f2126 与页面底 #1a1c20 仅 1.08:1（代码块背景「看不清」根因），提亮一档 */
+  --code-bg: #242830;
+  --find-bg: #242830;
 }
 
 /* ========== 翠林风 深色 ========== */
@@ -321,7 +333,7 @@
   --bg-tab-active: #162018;
   --text-primary: #c8d0c4;
   --text-secondary: #7e8e7a;
-  --border-color: #2a3a2c;
+  --border-color: #35473a;
   --accent-color: #65c89a;
   --accent-hover: #7dd8ae;
   --accent-pressed: #52b888;
@@ -346,8 +358,8 @@
   --scrollbar-thumb: #2e4230;
   --scrollbar-thumb-hover: #3e5640;
   --preview-bg: #162018;
-  --code-bg: #1b261d;
-  --find-bg: #1b261d;
+  --code-bg: #223024;
+  --find-bg: #223024;
 }
 
 /* ========== 极夜风 深色 ========== */
@@ -359,7 +371,7 @@
   --bg-tab-active: #202530;
   --text-primary: #d0d4de;
   --text-secondary: #8890a0;
-  --border-color: #363c4e;
+  --border-color: #434c62;
   --accent-color: #8ac4d8;
   --accent-hover: #a0d4e6;
   --accent-pressed: #74b4ca;
@@ -384,8 +396,8 @@
   --scrollbar-thumb: #384058;
   --scrollbar-thumb-hover: #4c5470;
   --preview-bg: #202530;
-  --code-bg: #262b38;
-  --find-bg: #262b38;
+  --code-bg: #2d3342;
+  --find-bg: #2d3342;
 }
 
 /* ========== 暮紫风 深色 ========== */
@@ -397,7 +409,7 @@
   --bg-tab-active: #1d1728;
   --text-primary: #ccc8d8;
   --text-secondary: #88829e;
-  --border-color: #342e48;
+  --border-color: #423a58;
   --accent-color: #b28cf0;
   --accent-hover: #c4a4f6;
   --accent-pressed: #a074e6;
@@ -422,8 +434,8 @@
   --scrollbar-thumb: #342e4a;
   --scrollbar-thumb-hover: #48426a;
   --preview-bg: #1d1728;
-  --code-bg: #231d30;
-  --find-bg: #231d30;
+  --code-bg: #2a2340;
+  --find-bg: #2a2340;
 }
 
 /* ========== 暖橙风 深色 ========== */
@@ -435,7 +447,7 @@
   --bg-tab-active: #241912;
   --text-primary: #d4c8bc;
   --text-secondary: #8e8072;
-  --border-color: #3e3026;
+  --border-color: #4d3d31;
   --accent-color: #e89460;
   --accent-hover: #f0a878;
   --accent-pressed: #d4804a;
@@ -460,8 +472,8 @@
   --scrollbar-thumb: #3e3026;
   --scrollbar-thumb-hover: #524438;
   --preview-bg: #241912;
-  --code-bg: #2a1f18;
-  --find-bg: #2a1f18;
+  --code-bg: #33261d;
+  --find-bg: #33261d;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -550,7 +562,9 @@ body {
   padding: 2px 0 0 0;
   overflow: hidden;
   position: relative;
-  background-color: var(--bg-primary);
+  /* 标签条底色用 --bg-tab：未激活标签与该底色一致（融入条带），
+     激活标签用 --bg-tab-active（与编辑区同色）从而形成对比。 */
+  background-color: var(--bg-tab);
   border-bottom: 1px solid var(--border-color);
 }
 
@@ -690,7 +704,9 @@ body {
 
 .editor-breadcrumb-separator {
   color: var(--text-secondary);
-  opacity: 0.55;
+  /* issue #100：0.55 → 0.75。纯装饰分隔符（WCAG 豁免），但 0.55 在亮色仅 2.2:1
+     观感过淡；0.75 亮 ~3.2 / 暗 ~3.6，仍明显弱于路径文字的层级感 */
+  opacity: 0.75;
   font-size: calc(var(--ui-font-size) * 0.8462);
   padding: 0 1px;
   flex-shrink: 0;
@@ -839,7 +855,10 @@ body {
    实心色块在深色主题下会成为全窗口最亮的一块，抢正文的视觉重心。 */
 .view-mode-tab.active {
   background-color: var(--accent-muted);
-  color: var(--accent-color);
+  /* issue #100：accent-color 直压 accent-muted 亮色 4.19 / 暗 4.47，略低于正文线。
+     亮色用 accent-pressed（更深，~10:1）；暗色 text 底色更深需更亮文字，用
+     accent-hover（~5.4:1）——dark 下 accent-pressed 反而更暗，必须分开指定。 */
+  color: var(--accent-pressed);
   /* 主题色发丝内环 + 主题自带的一档微投影：选中格看起来像嵌进轨道里的一小片玻璃。
      环用 inset box-shadow —— 不参与布局，不会撑动胶囊尺寸；--shadow-sm 浅色是
      rgba(0,0,0,.04)、深色是 .18，同一个写法两套主题都成立。
@@ -855,7 +874,12 @@ body {
 /* 选中项 hover 维持淡底，避免落到上面那条 --bg-hover 灰底上（语义变成「未选中」） */
 .view-mode-tab.active:hover {
   background-color: var(--accent-muted);
-  color: var(--accent-color);
+  color: var(--accent-pressed);
+}
+/* 暗色：accent-muted 底更深（偏黑蓝），文字需提亮到 accent-hover 才过 4.5（~5.4:1） */
+[data-theme="dark"] .view-mode-tab.active,
+[data-theme="dark"] .view-mode-tab.active:hover {
+  color: var(--accent-hover);
 }
 
 /* 所见即所得全量预渲染中：图标换成 spinner，文案换「渲染中」（JS 切换类 + 文本） */
@@ -1439,7 +1463,8 @@ body {
   height: 24px;
   border: none;
   background: transparent;
-  color: var(--text-secondary);
+  /* issue #100：text-secondary 直压 bg-tab 亮色仅 4.37:1，向 text-primary 混 18% 提到 ~5.2 */
+  color: color-mix(in srgb, var(--text-secondary) 82%, var(--text-primary));
   font-size: calc(var(--ui-font-size) * 1.2308);
   cursor: pointer;
   border-radius: 4px;
@@ -1466,7 +1491,10 @@ body {
   border-radius: 8px 8px 0 0;
   cursor: pointer;
   font-size: calc(var(--ui-font-size) * 0.9231);
-  color: var(--text-secondary);
+  /* issue #100：text-secondary on bg-tab 亮色 4.37:1 略低于正文线，混 18% text-primary
+     提到 ~5.2（暗色 text-secondary 混 text-primary = 提亮，同样安全方向）。
+     活动标签由 .tab.active 覆盖为 text-primary，不受影响。 */
+  color: color-mix(in srgb, var(--text-secondary) 82%, var(--text-primary));
   white-space: nowrap;
   min-width: 80px;
   max-width: 180px;
@@ -1514,7 +1542,9 @@ body {
 .tab-close {
   font-size: calc(var(--ui-font-size) * 1.0769);
   line-height: 1;
-  opacity: 0.5;
+  /* issue #100：0.5 → 0.75。× 是图形控件（3:1 线）：0.5 时亮色未激活仅 1.91:1；
+     0.75 配合父级混色后亮 ~3.2 / 暗 ~3.9，hover 由 1 恢复全量 */
+  opacity: 0.75;
   cursor: pointer;
 }
 
@@ -1754,6 +1784,217 @@ body {
   display: none;
 }
 
+/* ====== 空态欢迎页（允许 0 标签）======
+   盖层只覆盖 .editor-row：标签栏与「+」保持可点。不隐藏 .editor-row、不改
+   .editor-container 的 class，分栏比例 / 折叠状态 / settings 全部原样保留。
+   本应用无全局 .hidden 规则，显隐必须显式定义。 */
+.editor-row { position: relative; }
+
+.empty-welcome {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-primary);
+  /* 柔光走 background-image（受 size/position/repeat 约束），不能用 background-color 铺满 */
+  background-image: radial-gradient(420px 240px at 50% 42%,
+    color-mix(in srgb, var(--accent-color) 7%, transparent), transparent 100%);
+  background-repeat: no-repeat;
+  pointer-events: auto;
+  overflow: auto;
+  padding: 24px;
+}
+.empty-welcome.hidden { display: none; }
+.empty-welcome-inner {
+  width: min(430px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+/* 纯文字大标题改为大图标主视觉；文案仅留给屏幕阅读器（i18n / 无障碍仍完整） */
+.empty-welcome-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.empty-welcome-hero {
+  width: 104px;
+  height: 104px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border: 1px solid var(--border-color);
+  border-radius: 28px;
+  background-color: color-mix(in srgb, var(--accent-color) 6%, var(--bg-primary));
+  /* 内光源走 background-image，避免用 background-color 把整块盖层铺平 */
+  background-image: radial-gradient(circle at 28% 22%,
+    color-mix(in srgb, var(--accent-color) 14%, transparent), transparent 62%);
+  box-shadow: 0 12px 28px -12px color-mix(in srgb, var(--accent-color) 40%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-secondary);
+}
+.empty-welcome-hero svg { width: 70px; height: 70px; transition: transform .25s ease; }
+.empty-welcome-hero:hover svg { transform: translateY(-2px); }
+.empty-welcome-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.empty-welcome-actions { display: flex; gap: 8px; margin-top: 16px; }
+.empty-welcome-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 112px;
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease, transform .1s ease;
+}
+.empty-welcome-btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.empty-welcome-btn.primary {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: var(--accent-text);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--accent-color) 60%, transparent);
+}
+.empty-welcome-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.empty-welcome-btn:not(.primary):hover {
+  background: var(--bg-hover-strong);
+  border-color: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));
+}
+.empty-welcome-btn:active { transform: translateY(1px); }
+.empty-welcome-btn:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.empty-welcome-recent {
+  width: 100%;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+  text-align: left;
+}
+.empty-welcome-recent.hidden { display: none; }
+.empty-welcome-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .6px;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+  padding: 0 4px;
+}
+.empty-welcome-recent-list { display: flex; flex-direction: column; gap: 1px; }
+.empty-welcome-recent-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  transition: background-color .14s ease, box-shadow .14s ease;
+}
+/* 暗色主题 --bg-secondary 与底色只差几级灰，hover 必须用主题无关的 --bg-hover-strong
+   （暗色 10% 白 / 亮色 9% 黑），再叠加左侧主题色竖条与图标/文字高亮，反馈才看得清。 */
+.empty-welcome-recent-item:hover,
+.empty-welcome-recent-item:focus-visible {
+  background: var(--bg-hover-strong);
+  box-shadow: inset 3px 0 0 var(--accent-color), inset 0 0 0 1px var(--border-color);
+  outline: none;
+}
+.empty-welcome-recent-item:hover .empty-welcome-recent-name,
+.empty-welcome-recent-item:focus-visible .empty-welcome-recent-name { color: var(--accent-color); }
+.empty-welcome-recent-item:hover .ew-recent-icon,
+.empty-welcome-recent-item:focus-visible .ew-recent-icon { color: var(--accent-color); }
+.empty-welcome-recent-item:hover .empty-welcome-recent-dir,
+.empty-welcome-recent-item:focus-visible .empty-welcome-recent-dir { color: var(--text-secondary); }
+.empty-welcome-recent-item::after {
+  content: '\2192';
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--accent-color);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity .14s ease, transform .14s ease;
+}
+.empty-welcome-recent-item:hover::after,
+.empty-welcome-recent-item:focus-visible::after { opacity: 1; transform: none; }
+.ew-recent-icon { flex: 0 0 auto; color: var(--text-tertiary); }
+.ew-recent-icon svg { display: block; width: 15px; height: 15px; }
+.empty-welcome-recent-name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.empty-welcome-recent-dir {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.empty-welcome-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 18px;
+}
+.empty-welcome-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ew-tip-icon { width: 13px; height: 13px; flex: 0 0 auto; }
+.empty-welcome-shortcuts { margin: 0; font-size: 11px; color: var(--text-tertiary); letter-spacing: .2px; }
+.ew-kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  margin: 0 1px;
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* 无文档时置灰的菜单/工具栏按钮 */
+.no-doc-disabled { opacity: .4; pointer-events: none; }
+
 .pane-spinner {
   width: 30px;
   height: 30px;
@@ -1788,7 +2029,7 @@ body.is-resizing * {
 body.is-resizing .editor-pane,
 body.is-resizing .preview-pane,
 body.is-resizing .outline-sidebar,
-body.is-resizing .side-btn {
+body.is-resizing .split-fold-btn {
   transition: none !important;
 }
 
@@ -1890,6 +2131,90 @@ body.is-resizing .side-btn {
   background: var(--bg-primary);
 }
 
+/* ====== 源码模式区块折叠（CodeMirror fold addon）======
+   不加载 foldgutter.css：它把 .CodeMirror-foldmarker 写成蓝色 ↔，箭头也是字符小三角。
+   展开/折叠符号统一走 :root 的 --tm-disclosure（与文件目录 .tree-arrow、大纲
+   .outline-toggle 同款 Lucide chevron-right）：右指 = 已折叠，下指 = 已展开。
+   addon 生成的 gutter div 是空节点，只能用 CSS mask 复用同一路径 + currentColor 上色。 */
+.CodeMirror-foldgutter {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+}
+.CodeMirror-foldgutter-open,
+.CodeMirror-foldgutter-folded {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 100%;
+  cursor: pointer;
+  color: var(--text-secondary);
+  opacity: .72; /* 常驻可见但不高对比，hover 才提亮到主题色 */
+  transition: opacity .12s ease, color .12s ease;
+}
+.CodeMirror-foldgutter-open::after,
+.CodeMirror-foldgutter-folded::after {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  -webkit-mask: var(--tm-disclosure) center / 14px 14px no-repeat;
+  mask: var(--tm-disclosure) center / 14px 14px no-repeat;
+  transition: transform .15s ease;
+}
+/* 可折叠 = 当前展开：箭头向下（同 .tree-folder.expanded > .tree-row > .tree-arrow svg） */
+.CodeMirror-foldgutter-open::after { transform: rotate(90deg); }
+/* 已折叠：箭头向右并用主题色强调 */
+.CodeMirror-foldgutter-folded { opacity: 1; color: var(--accent-color); }
+.CodeMirror-foldgutter-folded::after { transform: rotate(0deg); }
+.CodeMirror-gutter-elt:hover .CodeMirror-foldgutter-open,
+.CodeMirror-gutter-elt:hover .CodeMirror-foldgutter-folded,
+.CodeMirror-foldgutter:hover .CodeMirror-foldgutter-open { opacity: 1; }
+.CodeMirror-foldgutter-open:hover,
+.CodeMirror-foldgutter-folded:hover { color: var(--accent-color); }
+
+/* 折叠后的占位：主题色胶囊 + chevron + 折叠行数，与普通正文一眼可分 */
+.CodeMirror-foldmarker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  margin: 0 6px;
+  border: 1px solid var(--accent-color);
+  border-radius: 5px;
+  background: var(--accent-subtle);
+  color: var(--accent-color);
+  font-family: inherit;
+  font-size: .82em;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+}
+.CodeMirror-foldmarker:hover {
+  background: var(--accent-color);
+  color: var(--bg-primary);
+  border-color: var(--accent-color);
+}
+.tm-fold-chevron {
+  display: block;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  -webkit-mask: var(--tm-disclosure) center / 12px 12px no-repeat;
+  mask: var(--tm-disclosure) center / 12px 12px no-repeat;
+}
+/* 折叠所在行：淡主题底 + 左侧竖条（:has 为渐进增强，不支持时胶囊本身仍醒目）。
+   用 background/box-shadow 而非 border/padding，避免改变 CM 行高影响遮罩与滚动同步。 */
+.CodeMirror-code > div:has(.CodeMirror-foldmarker) {
+  background-color: var(--accent-subtle);
+  box-shadow: inset 3px 0 0 var(--accent-color);
+}
+
 .resizer {
   width: 4px;
   flex-shrink: 0;
@@ -1901,6 +2226,71 @@ body.is-resizing .side-btn {
 }
 
 .resizer:hover { background-color: var(--accent-color); }
+
+/* 分屏拖拽条中央控制钮：折叠编辑器 / 切换方向 / 折叠预览（横向分屏竖排、上下分屏横排）。
+   圆形 22px、Lucide 线性图标（13px），与停靠态折叠钮共用同一套令牌
+   （bg-primary 底 + border 描边 + hover accent 填充），保证两态视觉一致。
+   可见性由容器状态类驱动：阅读/实预/明文隐藏；折叠态下未折叠侧折叠钮与方向钮隐藏，
+   被折叠侧折叠钮转为贴边停靠常驻（见下方「折叠态停靠」段）。 */
+.split-fold-btn,
+.split-orientation-btn {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  background-color: var(--bg-primary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  z-index: 6;
+  line-height: 1;
+}
+.split-fold-btn svg,
+.split-orientation-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+.split-fold-btn:hover, .split-orientation-btn:hover {
+  background-color: var(--accent-color);
+  color: var(--accent-text);
+  border-color: var(--accent-color);
+}
+/* 组内位置（横向分屏竖排）：编辑钮在上、方向钮居中、预览钮在下 */
+#btn-fold-editor { transform: translate(-50%, calc(-50% - 28px)); }
+#btn-fold-preview { transform: translate(-50%, calc(-50% + 28px)); }
+/* 上下分屏（横排）：编辑钮在左、预览钮在右；方向图标随状态机换 rows-2/columns-2，无需旋转 */
+.editor-row.split-vertical #btn-fold-editor { transform: translate(calc(-50% - 28px), -50%); }
+.editor-row.split-vertical #btn-fold-preview { transform: translate(calc(-50% + 28px), -50%); }
+/* 仅编辑分屏（双栏均可见）态显示方向钮；被折叠侧折叠钮在折叠态转为停靠恢复钮仍显示 */
+.editor-container:not(.preview-mode):not(.wysiwyg-mode):not(.text-only):not(.editor-collapsed):not(.preview-collapsed) #btn-split-orientation {
+  display: flex;
+}
+.editor-container:not(.preview-mode):not(.wysiwyg-mode):not(.text-only):not(.preview-collapsed) #btn-fold-editor {
+  display: flex;
+}
+.editor-container:not(.preview-mode):not(.wysiwyg-mode):not(.text-only):not(.editor-collapsed) #btn-fold-preview {
+  display: flex;
+}
+/* 上下分屏：仅编辑器+预览双栏区（.editor-row）纵向排列，左侧文件/大纲侧栏不受影响 */
+.editor-row.split-vertical { flex-direction: column; }
+.editor-row.split-vertical #resizer { width: auto; height: 6px; cursor: row-resize; }
+/* 纵向分屏：pane 在 column 容器交叉轴（宽度）需显式撑满，避免被内容宽度压窄导致错位 */
+.editor-row.split-vertical .editor-pane,
+.editor-row.split-vertical .preview-pane { width: 100%; }
+/* 纵向拖拽时的全局光标与禁用过渡（与侧栏 is-resizing-row 体系一致） */
+body.is-resizing-row,
+body.is-resizing-row * { cursor: row-resize !important; user-select: none !important; }
+body.is-resizing-row .editor-pane,
+body.is-resizing-row .preview-pane,
+body.is-resizing-row .outline-sidebar { transition: none !important; }
+/* 上下分屏 + 折叠：折叠面板在纵向下应收缩高度（原宽度规则在 column 下无效） */
+.editor-container.editor-collapsed .editor-row.split-vertical .editor-pane { flex: 0; min-height: 0; height: 0; }
+.editor-container.preview-collapsed .editor-row.split-vertical .preview-pane { flex: 0; min-height: 0; height: 0; }
 
 .outline-resizer {
   width: 4px;
@@ -1939,6 +2329,50 @@ body.is-resizing .side-btn {
   user-select: text;
   transition: max-width 0.2s ease;
 }
+
+/* ===== 全局对齐模式（issue #90 两端对齐 → 2026-11-20 四态 previewAlign）=====
+   preview-align-{justify|center|right} 类挂两处：body（实时预览 raw 行/遮罩/live 导出）
+   + #preview（随导出 clone 的 class 复制进导出文档）。对齐值经 --preview-align 变量
+   下发（变量规则由带类的元素自身声明，body 与导出容器通吃），命中规则一条通吃三态：
+   - body[class*="preview-align-"] …：命中阅读/源码预览(#preview)、实时预览遮罩（遮罩
+     节点自带 preview-content 类）、PDF print root / 长图 host（挂在 live body 下）
+   - .preview-content[class*="preview-align-"] …：命中导出文档容器（HTML/系统打印把
+     完整 styles.css 嵌进导出 HTML，容器 div 复制了 #preview 的 class，body 上无类） */
+.preview-align-justify { --preview-align: justify; }
+.preview-align-center { --preview-align: center; }
+.preview-align-right { --preview-align: right; }
+body[class*="preview-align-"] .preview-content :is(p, li),
+.preview-content[class*="preview-align-"] :is(p, li) {
+  text-align: var(--preview-align, left);
+}
+/* 实时预览 raw 行（CodeMirror）：段落 = 一个源码行，lineWrapping 硬编码开启 →
+   软换行的中间视觉行可被 justify 拉伸、末行豁免（真机探针实测：中间行右缘精确
+   贴满容器、coordsChar 往返误差 ≤4px）。必须限定 .editor-container.wysiwyg-mode——
+   源码模式与实时预览共用同一 CM 实例，theme.js 只在 wysiwyg 模式挂 wysiwyg-mode 类。 */
+body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line {
+  text-align: var(--preview-align, left);
+}
+/* 代码块 raw 行排除：所有代码行（含围栏行）都挂 wysiwyg-code-line 行类。
+   ⚠️ CM5 的 addLineClass 'text'（textClass）落在 .CodeMirror-line 元素**自身**
+   （真机实测 cls="CodeMirror-line wysiwyg-code-line"），不是行内后代——
+   排除必须用同名行类选择器，:has(.wysiwyg-code-line) 永远不匹配（探针实锤）。
+   代码文字不允许被对齐拉伸（含 justify/center/right 三态）；不能用
+   cm-wysiwyg-code-box 反推——details/HTML 容器行也挂它但不是代码。
+   特异性 (0,5,1) > 上方三态规则 (0,4,1)，无需 !important。 */
+body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wysiwyg-code-line {
+  text-align: left;
+}
+
+/* 顶部内容对齐（2026-10-31 用户反馈「编辑和预览顶部内容对齐，现在有点偏差」）：
+   编辑模式分屏时编辑器首行盒顶 = 容器顶 + 30px（vendored CM lines padding 4px +
+   CodeMirror 结构内距），而预览 = padding-top 16px + 首元素 margin-top（p 默认 16px /
+   标题 24px）→ 首行比编辑器低 10~18px 且随首元素类型漂移。
+   统一口径：预览 padding-top 30px + 首元素 margin-top 清零 → 两种分屏方向下两边首行齐平。
+   ⚠️ 作用域必须带 :not(preview-mode/wysiwyg-mode)：阅读模式与所见即所得有各自的
+   padding:32px 口径；且 .preview-content 类被 WYSIWYG 块遮罩复用（见 .CodeMirror
+   .wysiwyg-block-mask.preview-content），不能裸改基类。 */
+.editor-container:not(.preview-mode):not(.wysiwyg-mode) .preview-pane .preview-content { padding-top: 30px; }
+.editor-container:not(.preview-mode):not(.wysiwyg-mode) .preview-pane .preview-content > :first-child { margin-top: 0; }
 
 /* 预览强调层次：加粗/strong/b 与各级标题始终比正文基础字重更强，且与设置值动态联动，
    避免「基础很细时加粗突然 700 特别粗」的突兀对比（--preview-bold-weight 由 app.js 计算写入） */
@@ -2149,6 +2583,16 @@ body.is-resizing .side-btn {
   overflow: visible !important;
 }
 
+/* issue #100：亮色代码高亮两处临界（vendor 的 github.min.css 是 GitHub 旧色板）——
+   keyword #d73a49 on --code-bg 仅 4.19:1、comment #6a737d 4.41:1。用 GitHub 现行
+   亮色板对应值覆盖（keyword #cf222e ~4.9:1、comment #57606a ~5.9:1），观感同族、
+   对比达标。⚠️ 必须限定 [data-theme="light"]：暗色走 github-dark.min.css
+   （comment #8b949e 等）实测全过，无差别覆盖会反向踩低暗色对比。
+   ⚠️ 实时预览 raw 行的固定映射色（wysiwyg-code-line cm-keyword/cm-comment）已同步
+   改为同值，两态像素级一致（2026-10-21 契约）。 */
+[data-theme="light"] .preview-content span.hljs-keyword { color: #cf222e; }
+[data-theme="light"] .preview-content span.hljs-comment { color: #57606a; }
+
 /* 代码块 hljs 默认主题里 .hljs 元素带 background:#ffffff，pre 内会形成"内白外灰"
    双层。统一让 .hljs 透明，背景完全由 pre 的 var(--code-bg) 提供，软件与导出 PDF 一致。 */
 .preview-content pre code.hljs,
@@ -2290,7 +2734,11 @@ body.is-resizing .side-btn {
   margin-right: 8px;
   width: 16px;
   height: 16px;
-  border: 1.5px solid var(--border-color);
+  /* 边框用 --text-secondary 而非 --border-color（issue #100）：暗色下 border-color
+     (#32343c) 对预览底 (#1a1c20) 仅 ~1.4:1，未勾选框几乎不可见。text-secondary
+     亮 ~4.7:1 / 暗 ~5.4:1，均过 WCAG 非文本 UI 组件 3:1 线。勾选态由 :checked
+     覆盖边框与底色（success 绿），不受影响。 */
+  border: 1.5px solid var(--text-secondary);
   border-radius: 3px;
   background-color: var(--bg-primary);
   vertical-align: middle;
@@ -2320,7 +2768,13 @@ body.is-resizing .side-btn {
 
 /* Tables */
 .preview-content table {
-  width: 100%;
+  /* 2026-11-13 修复「阅读模式表格右侧一大片空白」：display:block 的 table 会让
+     thead/tbody 生成匿名表格盒，该盒按内容 shrink-to-fit；而 table 元素自身仍是
+     width:100% 的块级盒并带 1px 外框 → 网格只占左侧一小截，右侧留下一整片带边框的
+     空白（真机实测：外框 1092px / 可见网格 593px / 空白 498px）。
+     width:max-content 让外层盒贴合网格（窄表按内容宽，与 VS Code / GitHub 一致）；
+     max-width:100% + overflow-x:auto 仍保证宽表可横向滚动、不撑破预览区。 */
+  width: max-content;
   max-width: 100%;
   /* 2026-07 二轮优化（跟随参考图）：直角 + 均匀 1px 网格 + 浅灰表头，去圆角卡片与斑马纹。
      separate + 表级外框 1px：外框 1px、内部网格线只画右/下缘（相邻格共享 1px 不叠双线），
@@ -2635,9 +3089,9 @@ body.is-resizing .side-btn {
 }
 
 /* Checkbox unchecked */
-.preview-content li input[type="checkbox"]:not(:checked) {
-  opacity: 0.7;
-}
+/* 旧 opacity: 0.7 已移除（issue #100）：叠加边框弱化后暗色未勾选框整体 ~1.2:1
+   （底色 --bg-primary 与预览背景同为 #1a1c20，仅靠 0.7×边框区分）——用户反馈
+   「某些元素对比度较低」的实锤元素。边框已升为 --text-secondary，淡化取消。 */
 
 /* Table of Contents (TOC) */
 .toc {
@@ -2919,7 +3373,9 @@ body.is-resizing .side-btn {
 }
 
 #word-count, #preview-word-count, #line-count {
-  opacity: 0.8;
+  /* issue #100：0.8 → 1。0.8 时亮色 text-secondary on bg-toolbar 仅 3.16:1；
+     全量 opacity 下亮 4.66 / 暗 4.92，过正文 4.5 线（颜色本身已是弱化灰） */
+  opacity: 1;
 }
 
 ::-webkit-scrollbar { width: 7px; height: 7px; }
@@ -3148,7 +3604,8 @@ body.is-resizing .side-btn {
    :not 排除同身 span，嵌套时内层 .wysiwyg-code-fence 规则按最近祖先仍赢——两种拓扑
    都保住标志行的次级色设计（L3486），不被评论灰覆盖。 */
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line { color: #24292e; }
-.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-keyword { color: #d73a49; }
+/* keyword/comment 用 GitHub 新亮色板（issue #100 对比度），与上方 .hljs 覆盖同值 */
+.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-keyword { color: #cf222e; }
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-def,
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-property { color: #6f42c1; }
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-number,
@@ -3159,7 +3616,7 @@ body.is-resizing .side-btn {
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-type { color: #005cc5; }
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-string,
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-string-2 { color: #032f62; }
-.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-comment:not([class*="wysiwyg-code-fence"]) { color: #6a737d; }
+.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-comment:not([class*="wysiwyg-code-fence"]) { color: #57606a; }
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-builtin { color: #e36209; }
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-tag,
 .editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line span.cm-qualifier,
@@ -3673,14 +4130,16 @@ body.is-resizing .side-btn {
   top: 7px;
   width: 16px;
   height: 16px;
-  border: 1.5px solid var(--border-color);
+  /* 边框 --text-secondary（issue #100）：与渲染态 input[checkbox] 同步升对比，
+     暗色下 --border-color 几乎不可见 */
+  border: 1.5px solid var(--text-secondary);
   border-radius: 3px;
   background: var(--bg-primary);
   box-sizing: border-box;
-  /* 未勾选态与渲染态 input:not(:checked) 同 opacity（0.7 淡化观感）；transition 与渲染态
-     同列表同时长——hover/勾选翻转变色同样 0.15s 过渡（2026-10-15 用户要求：勾选框勾选
-     前后样式与渲染态完全一致）。 */
-  opacity: 0.7;
+  /* 未勾选态 opacity 1（旧 0.7 随 issue #100 一并取消，与渲染态同步）；transition 与
+     渲染态同列表同时长——hover/勾选翻转变色同样 0.15s 过渡（2026-10-15 用户要求：
+     勾选框勾选前后样式与渲染态完全一致）。 */
+  opacity: 1;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 /* hover：与渲染态 input:hover 同口径——边框变成功色（整 24px 槽即可点击区，故整槽 hover） */
@@ -3739,7 +4198,15 @@ body.is-resizing .side-btn {
      _wysiwygBlankCurLine 同一机制）。 */
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line {
   position: relative; /* 边缘行全高左竖条（pre::before）的定位锚 */
-  background: var(--qc-bg, var(--accent-subtle)) no-repeat;
+  /* ⚠️ 必须用 background-**image**（gradient 同色平铺）承载 --qc-bg，不能写
+     background-color/短 Hand：background-**color** 不受 background-size/position
+     约束，会铺满整个 pre（横向满编辑区宽）——遮罩盒只有 inset 内缩域（实测 1920
+     宽下盒 276→1889、底色却画到 244→1921，2026-10-30 用户截图「背景宽度超长」
+     根因；窄窗口下溢出段太短肉眼难辨所以晚发现）。嵌套层级规则（下方 lvl-N 簇）
+     一直是 gradient 图片写法，本规则对齐同口径。 */
+  background-color: transparent;
+  background-image: linear-gradient(var(--qc-bg, var(--accent-subtle)), var(--qc-bg, var(--accent-subtle)));
+  background-repeat: no-repeat;
   background-size: calc(100% - 2 * var(--wysiwyg-line-inset, 32px)) 100%;
   background-position: var(--wysiwyg-line-inset, 32px) 0;
 }
@@ -3835,6 +4302,9 @@ body.is-resizing .side-btn {
 /* S86 分级边缘距镜像（L4105-4113 同选择器同值：嵌套顶缘 36/48/60/72、底缘
    56/84/112/140/168，特异性 (0,8,1) 高于上方 (0,6,1) 条目 → 解析与 padding 一致。
    顶缘行不挂 cur-tp 类、底缘行不挂 cur-bp 类（JS 口径），故与动态类无交集。 */
+/* callout 光标行镜像（2026-10-25 统一灰带）：alert 盒边缘距与 blockquote 不同
+   （顶 14 / 底 30 / 嵌套 ±12 → 顶 26 / 底 42），特异性 (0,7,1) 压过上方通用镜像
+   （12/28/24/40）→ callout 光标行灰带高 = 文本行域（与普通引用同一口径）。 */
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-top.wysiwyg-quote-lvl-3 { --qc-tp: 36px; }
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-top.wysiwyg-quote-lvl-4 { --qc-tp: 48px; }
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-top.wysiwyg-quote-lvl-5 { --qc-tp: 60px; }
@@ -3844,6 +4314,13 @@ body.is-resizing .side-btn {
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-bottom.wysiwyg-quote-lvl-4 { --qc-pb: 112px; }
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-bottom.wysiwyg-quote-lvl-5 { --qc-pb: 140px; }
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-nested:not(.wysiwyg-callout-cursor-line).wysiwyg-block-edge-bottom.wysiwyg-quote-lvl-6 { --qc-pb: 168px; }
+/* callout 光标行镜像（2026-10-25 统一灰带）：alert 盒边缘距与 blockquote 不同
+   （顶 14 / 底 30 / 嵌套 +12 → 顶 26 / 底 42），特异性 (0,7,1) 压过上方通用镜像
+   （12/28/24/40）→ callout 光标行灰带高 = 文本行域（与普通引用同一口径）。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-block-edge-top { --qc-tp: 14px; }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-block-edge-bottom { --qc-pb: 30px; }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-quote-nested.wysiwyg-block-edge-top { --qc-tp: 26px; }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-quote-nested.wysiwyg-block-edge-bottom { --qc-pb: 42px; }
 /* 光标行高亮（2026-10-29 S94，用户截图三点：① 引用块第一行/最后一行高亮比中间行更高，
    要一致 ② 高亮颜色有深有暗，一律改灰色 ③ 高亮宽度要与内容所在引用块一致）。
    替代 2026-10-28 S90② 的「--qc-bg 覆写 18% accent tint」设计（半透明 tint 随底盒叠层/
@@ -3858,15 +4335,17 @@ body.is-resizing .side-btn {
      首/末缘行不再铺过 padding → 各行同高（S90① 块高不变式按元素盒测量，不受影响）；
    · 层序：带在底色层之上、竖条/文本之下（pre 挂 z-index:0 建层叠上下文，::after
      z-index:-1 收在 pre 内，不坠到邻行盒后）；
-   · > 标记口径不变（只在光标行显示）；callout 光标行排除：其底色/竖条为类型色
-     （--qc-bg/--qc-bar 按类型设置），维持原平色行为。
+   · > 标记口径不变（只在光标行显示）；callout 光标行同一套灰带（2026-10-25 用户
+     「引用块、提示块中正在编辑的那行都应该是灰色的，宽度 = 块宽度」——此前 callout
+     被排除、光标行整行盒铺 --qc-bg 平色（满行盒高含边缘 padding），观感 = 满宽色条；
+     现统一为灰带 + 盒底色照旧，引用/提示块同一处理逻辑、只差配色变量）。
    ⚠️ 本块不得移入下方「同身 span 渲染色重申」簇（L4400 区）：测试按该簇的空间窗口
      断言（锚点 quote-text 重申 +2400 字符内须含 inline-link 等重申规则）。 */
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-cursor-line:not(.wysiwyg-callout-cursor-line) {
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-cursor-line {
   --qc-cursor: color-mix(in srgb, var(--text-primary) 14%, var(--bg-primary));
   z-index: 0;
 }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-cursor-line:not(.wysiwyg-callout-cursor-line)::after {
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-cursor-line::after {
   content: '';
   position: absolute;
   left: calc(var(--wysiwyg-line-inset, 32px) + 24px * (var(--qtext-lvl, 1) - 1));
@@ -4434,11 +4913,57 @@ body.is-resizing .side-btn {
 .editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-quote-nested.wysiwyg-block-edge-bottom {
   padding-bottom: 42px;
 }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-callout-note { --qc-bg: var(--alert-note-bg); --qc-bar: var(--accent-color); }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-callout-tip { --qc-bg: var(--alert-tip-bg); --qc-bar: var(--color-success); }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-callout-important { --qc-bg: var(--alert-important-bg); --qc-bar: #8b5cf6; }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-callout-warning { --qc-bg: var(--alert-warning-bg); --qc-bar: var(--color-warning); }
-.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line.wysiwyg-callout-caution { --qc-bg: var(--alert-caution-bg); --qc-bar: var(--color-danger); }
+/* callout 类型色（2026-10-30 放宽到块内**所有** raw 行）：此前只在光标行
+   （.wysiwyg-callout-cursor-line）给类型色，raw 区其余行 --qc-bg 回落 accent-subtle
+   ——与渲染 alert 盒色（alert-*-bg）不一致（2026-10-30 用户图1：同一段 raw 区里
+   光标行浅蓝、邻行灰蓝，且满宽溢出时颜色差异放大）。现由 decor 引用分支给块内每行
+   挂 wysiwyg-callout-{type}（wysiwyg.js），光标行类只是其一。--qc-bar 同步放宽：
+   raw 边缘行竖条/标记行文字取类型色（与渲染盒竖条同色）。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-note { --qc-bg: var(--alert-note-bg); --qc-bar: var(--accent-color); }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-tip { --qc-bg: var(--alert-tip-bg); --qc-bar: var(--color-success); }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-important { --qc-bg: var(--alert-important-bg); --qc-bar: #8b5cf6; }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-warning { --qc-bg: var(--alert-warning-bg); --qc-bar: var(--color-warning); }
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-caution { --qc-bg: var(--alert-caution-bg); --qc-bar: var(--color-danger); }
+
+/* callout 标记行（光标停在 `> [!TYPE]`；类由 syncWysiwygActiveBlock 差分挂/撤）。
+   2026-10-25 用户截图「编辑态和渲染态不一致」：标记行源码占的正是渲染态**标题行**的位置
+   （实测 .alert-title 行盒 y 与该行行盒重合，正文段起点也随之对齐），但此前这行按普通
+   正文排版（16px / 常规字重 / 正文色）→ 盒子顶部只剩「一行裸源码」，Note 标题凭空消失。
+   按标题行排版：字号 0.95em + 700 + 类型主题色 --qc-bar（与 .alert-title 同口径，类型色
+   已由上方 .wysiwyg-callout-{type} 规则给出），`> ` 槽透明但保留 22px 占位（文本左缘
+   仍与 alert 内容对齐）→ 标题行原位不动，只有标题文字换成了用户正在编辑的源码。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-marker-line {
+  font-size: calc(var(--wysiwyg-text-size, 16px) * 0.95);
+  font-weight: 700;
+}
+/* 标题行下缘 6px = .alert-title 的 margin-bottom（实测：不加时标记行只占 26px 行盒，
+   下方正文段比渲染态整体上移 6px，块高 ±6 抖动）。末缘行不补（静态 30px 已是
+   padding-bottom 14 + margin-bottom 16 的合并值）。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-marker-line:not(.wysiwyg-block-edge-bottom) {
+  padding-bottom: 6px;
+}
+/* ⚠️ 选择器用 .wysiwyg-quote-text 类名形式（不用属性选择器 [class*=…] 形式）：
+   test/view-mode-wysiwyg 的「token 中和 + 同身 span 渲染色重申」用例按属性选择器的字面
+   串 indexOf 取锚点、再开 900/2400 字符窗口断言后续重申规则 —— 属性形式会让锚点提前
+   命中本规则，把重申簇挤出窗口（本次实测踩过一次）。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-marker-line span.wysiwyg-quote-text {
+  color: var(--qc-bar, var(--accent-color));
+}
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-marker-line span[class*="wysiwyg-quote-slot-inner"] {
+  color: transparent;
+}
+
+/* 引用/提示块光标行右内距（2026-10-25 用户截图「编辑态和渲染态不一致」之二）：光标行是
+   CM 的 pre，横向铺满整个编辑区（实测 1156px），而上下分段/渲染盒按 --wysiwyg-line-inset
+   两侧各内缩 32px 再叠加自身 padding（blockquote 20 / .alert 18）才有换行位置 —— 于是
+   同一段文字在渲染段里换行、在光标行里不换行（用户截图：源码行一路顶到盒子右缘、把
+   盒子右侧撑破）。补同样的右内距，光标行折行点 = 渲染段折行点。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-cursor-line {
+  padding-right: calc(var(--wysiwyg-line-inset, 32px) + 20px);
+}
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-callout-cursor-line {
+  padding-right: calc(var(--wysiwyg-line-inset, 32px) + 18px);
+}
 
 /* WYSIWYG 行内语法活动态（2026-10-14 用户要求，Typora 式行内）：标记字符透明 +
    零宽（2026-10-20 用户截图 demo.md：渲染态与编辑态差异巨大——旧「透明保留宽度」
@@ -4563,11 +5088,21 @@ body.is-resizing .side-btn {
 .editor-container.wysiwyg-mode .CodeMirror .wysiwyg-plain-text.wysiwyg-quote-cursor-line span[class*="wysiwyg-quote-slot-inner"] {
   color: var(--text-secondary);
 }
-/* 空引用行（2026-10-31 用户截图：光标行内容剥掉 `> ` 后为空白——如引用末尾回车出的
-   空引用行——裸露 `> ` 像破了一样）：> 字符保持透明，空引用行 = 空段落 + 左竖条，
-   与渲染态空 blockquote 一致。类由 syncWysiwygActiveBlock 差分挂/撤（输入首字符即撤）。
-   特异性 (0,7,1) 压过上方光标行显色规则 (0,6,1)。 */
+/* 空引用行（2026-10-25 用户截图「回车到新一行时，新一行没有 > 了」）：光标行剥掉 `> `
+   前缀后内容为空白时（引用/callout 内回车出的空引用行），最内层 > 仍按光标行显色。
+   此前这里把 > 置为透明（空引用行 = 空段落 + 左竖条），代价是回车后标记凭空消失——
+   上一行还看得见 >、新行突然什么都没有，用户读成「标记丢了 / 掉出引用块」。
+   现在与有内容的光标行同一口径：只显最内层一个 >（外层仍透明，见上一条 slot-inner
+   规则），空行与上一行视觉连续。类由 syncWysiwygActiveBlock 差分挂/撤，仅作语义标记
+   与测试锚点，不再改颜色。 */
 .editor-container.wysiwyg-mode .CodeMirror .wysiwyg-plain-text.wysiwyg-quote-cursor-line.wysiwyg-quote-blank-cur span[class*="wysiwyg-quote-slot-inner"] {
+  color: var(--text-secondary);
+}
+/* 引用内任务行（2026-10-30 用户图5「引用中的任务列表编辑时要跟渲染态一样」）：渲染 li
+   没有 > 标志，任务行光标态也隐藏 > 槽文字（槽保留 24px 真宽占位，checkbox/正文 x
+   不动，与渲染 li 逐像素对齐——实测 checkbox 左缘 = 盒左缘 + 48px 两侧一致）。特异性
+   与上方光标行显色规则同级、源码序在后 → 稳赢；行类由 decor 引用分支按 RE.task 命中挂。 */
+.editor-container.wysiwyg-mode .CodeMirror pre.wysiwyg-quote-line.wysiwyg-quote-task-line span[class*="wysiwyg-quote-slot-inner"] {
   color: transparent;
 }
 .editor-container.wysiwyg-mode .CodeMirror .wysiwyg-plain-text span[class*="wysiwyg-heading-hash"] {
@@ -4771,7 +5306,7 @@ body.is-resizing .side-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary, #9aa0a8);
+  color: var(--text-secondary); /* issue #100：grip 悬停显出时旧 text-tertiary 亮色仅 2.6:1，升一档 */
   font-size: 12px;
   line-height: 1;
   border-radius: 4px;
@@ -4792,7 +5327,7 @@ body.is-resizing .side-btn {
   align-items: center;
   justify-content: center;
   transform: translateX(-50%);
-  color: var(--text-tertiary, #9aa0a8);
+  color: var(--text-secondary); /* issue #100：grip 悬停显出时旧 text-tertiary 亮色仅 2.6:1，升一档 */
   font-size: 12px;
   line-height: 1;
   border-radius: 4px;
@@ -4879,60 +5414,64 @@ body.wysiwyg-table-dragging * { cursor: grabbing !important; user-select: none !
   line-height: 0;
 }
 
-.editor-container.editor-collapsed .resizer { display: none; }
+/* 折叠态：拖拽条宽/高归零但保留定位锚（不再 display:none），被折叠侧的折叠钮
+   脱离组、贴边停靠常驻作为恢复入口（accent 高亮见 .split-fold-btn.side-active）。 */
+.editor-container.editor-collapsed .resizer,
+.editor-container.preview-collapsed .resizer {
+  width: 0; min-width: 0; overflow: visible; background: transparent; cursor: default;
+}
+.editor-container.editor-collapsed .editor-row.split-vertical #resizer,
+.editor-container.preview-collapsed .editor-row.split-vertical #resizer {
+  width: auto; height: 0; min-height: 0;
+}
 .editor-container.editor-collapsed .editor-pane { flex: 0; min-width: 0; width: 0; overflow: hidden; }
 .editor-container.editor-collapsed .preview-pane { flex: 1; }
 
-.editor-container.preview-collapsed .resizer { display: none; }
 .editor-container.preview-collapsed .preview-pane { flex: 0; min-width: 0; width: 0; overflow: hidden; }
 .editor-container.preview-collapsed .editor-pane { flex: 1; }
 
-/* 非 Markdown 明文：编辑器占满整行，无预览栏、无侧边收缩/展开按钮，只支持编辑 */
+/* 停靠形态（横向）：编辑器折叠 → 左缘半圆把手（chevron-right，箭头指向展开方向）；
+   预览折叠 → 右缘半圆把手。用百分制椭圆角（外缘横向 50%+50%、纵向 100%）
+   让弧线铺满整条外缘、中点无缝相接成标准半圆（固定 px 半径会被高度钳制
+   在中点留 4px 直线段 → 穹顶中央发平）。深 14 × 长 28（长 = 2×深，标准半圆）。 */
+.editor-container.editor-collapsed #btn-fold-editor {
+  left: 0; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 28px;
+  /* 竖条：横向半径按宽度（100%=14px 外凸深度）、纵向按高度（各 50%） */
+  border-radius: 0 100% 100% 0 / 0 50% 50% 0; border-left: none;
+}
+.editor-container.preview-collapsed #btn-fold-preview {
+  left: auto; right: 0; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 28px;
+  border-radius: 100% 0 0 100% / 50% 0 0 50%; border-right: none;
+}
+/* 停靠形态（纵向）：编辑器折叠 → 顶缘半圆把手；预览折叠 → 底缘半圆把手 */
+.editor-container.editor-collapsed .editor-row.split-vertical #btn-fold-editor {
+  left: 50%; top: 0; transform: translateX(-50%);
+  width: 28px; height: 14px;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%; border-top: none;
+}
+.editor-container.preview-collapsed .editor-row.split-vertical #btn-fold-preview {
+  left: 50%; right: auto; top: auto; bottom: 0; transform: translateX(-50%);
+  width: 28px; height: 14px;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0; border-bottom: none;
+}
+/* 半圆把手内图标随形缩小（13px 会顶到 14px 外凸边缘） */
+.editor-container.editor-collapsed #btn-fold-editor svg,
+.editor-container.preview-collapsed #btn-fold-preview svg { width: 12px; height: 12px; }
+/* 折叠激活态：accent 常亮（沿用旧侧缘按钮 side-active 语义） */
+.split-fold-btn.side-active {
+  background-color: var(--accent-color);
+  color: var(--accent-text);
+  border-color: var(--accent-color);
+}
+
+/* 非 Markdown 明文：编辑器占满整行，无预览栏、无分屏控制钮，只支持编辑 */
 .editor-container.text-only .resizer { display: none; }
 .editor-container.text-only .preview-pane { display: none; }
 .editor-container.text-only .editor-pane { flex: 1; width: 100%; }
 
-.side-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 10;
-  width: 16px;
-  height: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: calc(var(--ui-font-size) * 0.7692);
-  transition: background-color 0.2s, color 0.2s, opacity 0.3s ease, left 0.3s ease;
-}
-
-.side-btn:hover {
-  background-color: var(--accent-color);
-  color: var(--accent-text);
-}
-
-#btn-side-left {
-  left: 0;
-  border-radius: 0 4px 4px 0;
-  border-left: none;
-}
-
-#btn-side-right {
-  right: 0;
-  border-radius: 4px 0 0 4px;
-  border-right: none;
-}
-
-.side-btn.side-active {
-  background-color: var(--accent-color);
-  color: var(--accent-text);
-}
-
-/* 侧边栏吸附把手：与既有「◀ 折叠编辑器」把手（.side-btn 16×50、左缘贴线向右伸、圆角朝右）
+/* 侧边栏吸附把手：与停靠态折叠钮（16×50、左缘贴线向右伸、圆角朝右）
    完全同款同锚，垂直方向在其上方 6px 处成组（top = 50% - 25px - 6px - 50px），构成整齐边缘控制列。
    关闭后两侧手都落到左缘（left:0），把手转 accent 常亮作为显眼入口。 */
 .sidebar-float-btn {
@@ -4965,16 +5504,11 @@ body.wysiwyg-table-dragging * { cursor: grabbing !important; user-select: none !
   color: var(--accent-text);
 }
 
-/* 关闭态：与 ◀ 把手一样吸附左缘，但 accent 常亮 → 显眼的“打开侧边栏”入口 */
+/* 关闭态：与停靠态折叠钮一样吸附左缘，但 accent 常亮 → 显眼的“打开侧边栏”入口 */
 .sidebar-float-btn:not(.sidebar-open) {
   left: 0 !important;
   background-color: var(--accent-color);
   color: var(--accent-text);
-}
-
-.side-btn.side-hidden {
-  opacity: 0;
-  pointer-events: none;
 }
 
 /* Outline Sidebar */
@@ -5724,24 +6258,28 @@ body.tree-dragging {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 4px;
   flex-shrink: 0;
   /* 跟随标题颜色：默认与 .outline-item（--text-secondary）同色；
-     hover/active 时标题变主题色，三角（fill currentColor）一并跟随 */
+     hover/active 时标题变主题色，chevron（stroke currentColor）一并跟随 */
   color: inherit;
   transition: transform 0.15s, color 0.15s, background-color 0.15s;
 }
 .outline-toggle svg {
-  /* 等宽高渲染：与方阵 viewBox 配合，让旋转 -90° 后外框仍是 12×12，不会出现视觉变大/比例变化 */
-  width: 12px;
-  height: 12px;
+  /* 与文件目录 .tree-arrow 完全同款：Lucide chevron-right（24×24 / stroke 2）。
+     方阵 viewBox，旋转 90° 后外框尺寸不变，不会视觉变大/比例变形 */
+  width: 14px;
+  height: 14px;
   display: block;
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
 }
-/* 展开 = 向下（默认）；折叠 = 向右（旋转 -90°），与下拉框箭头、面板 chevron 语义一致 */
+/* 展开 = 向下（默认 rotate(90deg)）；折叠 = 向右（rotate(0)），语义与文件目录
+   .tree-folder.expanded、下拉框箭头、面板 chevron 一致，不再使用实心小三角 */
 .outline-toggle.collapsed svg {
-  transform: rotate(-90deg);
+  transform: rotate(0deg);
 }
 
 .outline-toggle:hover {
@@ -6005,6 +6543,31 @@ body.tree-dragging {
   border-radius: 6px;
 }
 .dialog-warning.hidden { display: none; }
+/* 柔和警示变体（DOCX 弹框同风格）：琥珀色文字、无红底红边、字号与 .docx-page-warn
+   一致（0.9231/1.6/400）、位置在说明文字之后（margin-top 10px 同款）——用于「能力
+   检测通过、流程正常」场景（如导出 PDF 走 PrintToPdf 主路径）；红色警示块只留给
+   真异常（如极旧 WebView2 将走系统打印回退）。 */
+.dialog-warning.dialog-warning-soft {
+  margin: 10px 0 0;
+  padding: 0 0 0 2px;
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--color-warning);
+  background: transparent;
+  border: none;
+  border-left: none;
+  border-radius: 0;
+}
+.dialog-warning.dialog-warning-soft .dialog-warning-icon { display: none; }
+/* DOCX 同款排版：说明文字置灰（对应 .docx-page-tip 的 0.9615/1.7/secondary），
+   仅在柔和变体弹框（导出 PDF 主路径）生效，不影响其他确认框。 */
+.confirm-dialog-docx #confirm-dialog-message {
+  margin: 0 0 10px;
+  font-size: calc(var(--ui-font-size) * 0.9615);
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
 .dialog-warning-icon { flex: none; font-size: calc(var(--ui-font-size) * 1.2308); line-height: 1.4; }
 
 .save-dialog {
@@ -7879,7 +8442,13 @@ select option {
 #update-progress-text { font-size: calc(var(--ui-font-size) * 0.9231); color: var(--text-secondary); min-width: 40px; text-align: right; }
 #update-state-checking.hidden,
 #update-state-available.hidden,
-#update-state-latest.hidden { display: none; }
+#update-state-downloaded.hidden,
+#update-state-latest.hidden,
+#update-progress-wrap.hidden { display: none; }
+/* 本应用无全局 .hidden 规则（显隐必须逐选择器显式定义），更新弹窗四个状态块
+   缺一不可：曾漏掉 downloaded → 弹「已是最新版本」时上方恒显「安装包已下载」。
+   进度条同理：.update-progress 是 display:flex，漏写 #update-progress-wrap.hidden
+   会让「发现新版本」态恒显一条 0% 进度条。 */
 
 #update-state-latest { padding: 8px 0 4px; }
 .update-latest-card {
@@ -8026,7 +8595,19 @@ select option {
 
 .toast.danger { background: #dc2626; }
 .toast.success { background: #16a34a; }
-.toast.warning { background: #f59e0b; }
+/* issue #100：白字压 #f59e0b 仅 2.24:1（四色 toast 最差）。琥珀底配深字是标准
+   可达组合（~6.9:1）；close 按钮同步反转（白罩层改黑罩层） */
+.toast.warning { background: #f59e0b; color: #1c1917; }
+.toast.warning .toast-close {
+  color: #1c1917;
+  background: rgba(0, 0, 0, 0.10);
+  border-color: rgba(0, 0, 0, 0.28);
+}
+.toast.warning .toast-close:hover {
+  color: #1c1917;
+  background-color: rgba(0, 0, 0, 0.20);
+  border-color: rgba(0, 0, 0, 0.42);
+}
 .toast.info { background: #2563eb; }
 
 .toast-body {
@@ -8080,8 +8661,10 @@ select option {
   font-weight: 500;
   letter-spacing: .02em;
   line-height: 1.5;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  /* issue #100：白色罩层把 danger 底从 #dc2626 提亮到 #e24949，白字跌到 3.99:1。
+     改黑色罩层（叠加后底色更深），danger 4.9→5.8、info 4.6→5.3，白字全线过 4.5 */
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid rgba(0, 0, 0, 0.22);
   border-radius: 5px;
   color: #fff;
   cursor: pointer;
@@ -8095,14 +8678,14 @@ select option {
 }
 
 .toast-close:hover {
-  background-color: rgba(255, 255, 255, 0.28);
-  border-color: rgba(255, 255, 255, 0.55);
+  background-color: rgba(0, 0, 0, 0.26);
+  border-color: rgba(0, 0, 0, 0.36);
   color: #fff;
 }
 
 .toast-close:active {
-  background-color: rgba(255, 255, 255, 0.4);
-  border-color: rgba(255, 255, 255, 0.7);
+  background-color: rgba(0, 0, 0, 0.36);
+  border-color: rgba(0, 0, 0, 0.48);
 }
 
 @keyframes toast-in {
@@ -8157,7 +8740,7 @@ select option {
   body { height: auto !important; overflow: visible !important; background: white !important; }
 
   header, .toolbar, .editor-pane, .resizer, .outline-sidebar, .outline-resizer,
-  .side-btn, .scroll-top-btn, .toast, footer, .statusbar,
+  .split-fold-btn, .split-orientation-btn, .scroll-top-btn, .toast, footer, .statusbar,
   #update-status, .dropdown-menu, .dropdown-backdrop, #toast-container,
   #find-panel, #preview-find-panel { display: none !important; }
 
@@ -8312,4 +8895,49 @@ body.custom-bg-active #preview {
 }
 @keyframes files-refresh-spin {
   to { transform: rotate(360deg); }
+}
+
+/* ========== 暗色内容边界对比度（issue #100 追加轮，2026-11-19）==========
+   基线探针（.workbuddy/probe-contrast-dark.cjs）实测：暗色下 --border-color 在
+   预览底上仅 1.3~1.4:1（表格网格/代码块盒/行内 code/kbd/分割线/h2 下划线全部
+   「看不清」）；代码块背景与页面底仅 1.08:1；图片无衬底、透明图融入背景。
+   新增 --border-strong：暗色按各配色自适应提亮到 ≈3.5~3.9:1（WCAG 1.4.11
+   非文本组件 3:1 口径）；亮色与 --border-color 同值，观感不变。
+   h1 下划线用 --heading-h1-color（实测 11.3:1）本已达标，不动。 */
+[data-theme="dark"] {
+  --border-strong: color-mix(in srgb, var(--border-color) 30%, var(--text-secondary) 70%);
+}
+
+/* 表格网格线（外框 + 单元格右/下缘） */
+[data-theme="dark"] .preview-content table,
+[data-theme="dark"] .preview-content th,
+[data-theme="dark"] .preview-content td {
+  border-color: var(--border-strong);
+}
+
+/* 代码块盒 / 行内代码 / kbd */
+[data-theme="dark"] .preview-content pre { border-color: var(--border-strong); }
+[data-theme="dark"] .preview-content code { border-color: var(--border-strong); }
+[data-theme="dark"] .preview-content kbd {
+  border-color: var(--border-strong);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+}
+
+/* 分割线：暗色放弃「两端透明渐变」（中点再亮可视段也短），改 --border-strong 实线 */
+[data-theme="dark"] .preview-content hr {
+  background: var(--border-strong);
+}
+
+/* h2 下划线（1px 灰线，暗色下原 1.37:1 几乎不可见） */
+[data-theme="dark"] .preview-content h2 { border-bottom-color: var(--border-strong); }
+
+/* mermaid 图表容器 / md2 表格解析错误块 */
+[data-theme="dark"] .mermaid-container { border-color: var(--border-strong); }
+[data-theme="dark"] .preview-content .md2-error { border-color: var(--border-strong); }
+
+/* 图片衬底（暗色）：透明 PNG / 深色内容图在暗底上不可辨（用户反馈「图片背景块
+   看不清」）。给棋盘格衬底（与 .image-viewer 透明指示同口径）；不透明截图自身
+   有底色、衬底被完全盖住，不受影响。 */
+[data-theme="dark"] .preview-content img {
+  background: repeating-conic-gradient(#c9cdd4 0% 25%, #9aa0aa 0% 50%) 50% / 20px 20px;
 }

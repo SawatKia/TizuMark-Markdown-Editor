@@ -15,6 +15,8 @@ const {
   EXPORT_CJK_FONT_TAIL,
   EXPORT_FALLBACK_SANS,
   FONT_LOCALE_REV,
+  DOC_REQUIRED_BUTTON_IDS,
+  DOC_FREE_MENU_ACTIONS,
   Tab,
   dialogOpen,
   dialogSave,
@@ -120,7 +122,11 @@ class MarkdownEditor {
     this.applyViewMode();
     this.updateMaximizeIcon();
     this.updateWordCount();
-    setTimeout(() => this.checkUpdate(false), 5000);
+    // 多窗口：分离窗口不自动检查更新（反目标：每个分离窗口 5s 后各弹一份更新框）；
+    // 菜单手动「检查更新」保留（installUpdate 已拒分离窗口执行）。
+    if (!(window.__tizumarkBoot && window.__tizumarkBoot.detached)) {
+      setTimeout(() => this.checkUpdate(false), 5000);
+    }
     this.updateSideButtons();
     this.initBackendHealth();
     this.applyLanguage();
@@ -188,6 +194,11 @@ class MarkdownEditor {
   get activeTab() {
     return this.tabs[this.activeTabIndex];
   }
+  // 允许 0 标签：无文档时 activeTab 为 undefined，所有「必须有当前文档」的动作
+  // 在 3 个集中派发点（_bindMenuAction / executeMenuAction / 快捷键注册）统一短路。
+  hasDoc() {
+    return this.tabs.length > 0 && !!this.activeTab;
+  }
   // 事件绑定只做「DOM 事件 → 功能方法」的路由，具体交互实现分散在 modules/ 各功能模块。
   // 新增事件请就近放进对应模块，不要往这里堆。
   // 插入模板：文案取自 i18n（tpl_*），\u0001 标记插入后光标位置
@@ -221,6 +232,8 @@ class MarkdownEditor {
         const m = document.getElementById(closeMenu);
         if (m) m.classList.add('hidden');
       }
+      // 无文档时静默拦掉必须依赖当前文档的按钮（置灰由 _applyEmptyState 负责）
+      if (DOC_REQUIRED_BUTTON_IDS.includes(id) && !this.hasDoc()) return;
       fn();
     });
   }
@@ -264,9 +277,22 @@ class MarkdownEditor {
   }
 
   initAppLifecycleEvents() {
+    // 合盖睡眠唤醒后的状态复位（详见 modules/lifecycle.js 的 initWakeRecovery）
+    this.initWakeRecovery();
+
+    // 唤醒 / 外接屏重连时 WebView2 会连发 resize；这里原来是每事件同步跑布局逻辑，
+    // 与 CM5 自身的 resize→setSize() 清缓存全量重测叠加会形成布局抖动。防抖合并成一次。
+    let resizeTimer = null;
     window.addEventListener('resize', () => {
-      this.updateMaximizeIcon();
-      this.updateSideButtons();
+      if (resizeTimer != null) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        this.updateMaximizeIcon();
+        this.updateSideButtons();
+        // 仅纵向分屏需要重算（像素高度依赖窗口高度）；横向用 flex 比例自动跟随窗口缩放，
+        // 重算反而会在窗口变小时把预览固定成大 px 宽、编辑器(basis 0)挤成 0 宽 → 分栏消失
+        if (this.settings.splitOrientation === 'vertical') this.applyPreviewPaneWidth();
+      }, 80);
     });
 
     // 应用退出时全量 revoke Blob URL，避免 WebView 存活期内泄漏（LRU 兜底外的一刀切）
@@ -302,6 +328,8 @@ class MarkdownEditor {
     this._dispatchGlobalShortcut(e);
   }
   executeMenuAction(action) {
+    // 无文档时只放行文件树 / 文件夹类右键动作（它们不依赖 activeTab，且是空态恢复入口）
+    if (!this.hasDoc() && !DOC_FREE_MENU_ACTIONS.includes(action)) return;
     switch (action) {
       case 'cut': { const s = this.cm.getSelection(); if (s) { navigator.clipboard.writeText(s); this.cm.replaceSelection(''); } this.cm.focus(); break; }
       case 'copy': { const s = this.cm.getSelection(); if (s) navigator.clipboard.writeText(s); this.cm.focus(); break; }
@@ -364,11 +392,14 @@ class MarkdownEditor {
       case 'preview-copy-html': { const sel = window.getSelection(); if (sel.rangeCount > 0) { const range = sel.getRangeAt(0); const frag = range.cloneContents(); const div = document.createElement('div'); div.appendChild(frag); navigator.clipboard.writeText(div.innerHTML); } break; }
       case 'preview-find': this.toggleFindPanel(); break;
 
+      case 'tab-open-in-window': this.copyTabToWindow(this._contextTabIndex); break;
+      case 'tab-move-to-window': this.detachTabToWindow(this._contextTabIndex); break;
       case 'tab-close': this.closeTab(this._contextTabIndex); break;
       case 'tab-close-others': this.closeOtherTabs(this._contextTabIndex); break;
       case 'tab-close-all': this.closeAllTabs(); break;
       case 'tab-copy-path': this.copyTabPath(this._contextTabIndex); break;
       case 'tab-open-containing': this.openTabContainingFolder(this._contextTabIndex); break;
+      case 'tab-rename': this.renameTabByIndex(this._contextTabIndex); break;
 
       case 'folder-open-containing': this.openContainingFolder(this._folderCtxPath, this._folderCtxIsDir); break;
       case 'folder-copy-path': this.copyPath(this._folderCtxPath); break;
@@ -486,30 +517,92 @@ window.addEventListener('DOMContentLoaded', async () => {
   }, 20000);
 
   try {
+    // 窗口身份（多窗口撕离，tab-tearoff-window）：?label=editor-<n> 的窗口为分离编辑器，
+    // boot 走 detached 分支（消费交接态，不做会话/CLI/版本恢复）。尽早解析，
+    // 后续事件注册的门（file-open 仅主窗口）与会话键（sessionKey）都以它为准。
+    const boot = TMMultiWindow.parseBootParams(window.location.search);
+    window.__tizumarkBoot = boot;
+
     updateLoadingProgress(5, tInit('progressCheckingEula'));
     const isFirstLaunch = await initEula();
 
     updateLoadingProgress(15, tInit('progressInitEditor'));
     window.editor = new MarkdownEditor();
     window.editor._loadingStart = Date.now();
+    if (boot.detached) window.editor._detachedLabel = boot.label;
 
     updateLoadingProgress(60, tInit('progressRegisterEvents'));
     // 代码块按需滚动：preview 出现/替换 .code-scroll 时自动跑后处理（rAF 去抖）。
     // LiveReload 推新 JS 后已渲染的代码块不会重新触发 render，单靠 render 末尾调用
     // 会漏掉；MutationObserver 兜底所有时机（含初次加载、async 替换、LiveReload 后）。
-    const pruneCodeScrolls = () => {
-      if (!window.editor || !window.editor.preview) return;
+    // 自愈兜底（issue #89）：一次性测量可能撞上非渲染时机（display:none/未入文档 →
+    // scrollHeight/clientHeight 均为 0），把长代码块写成粘滞 inline hidden——
+    // MutationObserver 只看 DOM 变更，布局恢复后无人纠正 → 阅读模式长块永久无滚动条。
+    // 双保险（两者互补，缺一不可）：
+    // ① ResizeObserver——初始回调与尺寸变化（含 0→真实高度）时重测，覆盖「隐藏态跨帧
+    //    后再显示」（0×0 → 实际尺寸必派发）；
+    // ② rAF 延迟重测——「隐藏→测量→恢复」发生在同一帧时，恢复后尺寸与 RO 上次派发值
+    //    相同，RO 不派发（真机探针实锤的盲区）；rAF 回调时布局已稳定，补测封死。
+    // 写 style 不改盒子尺寸、不算 childList mutation，无循环风险。
+    const roTargets = new Set();
+    let pendingScrollRecheck = false;
+    const codeScrollRO = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            const el = entry.target;
+            // 已断连的 target 不会再有尺寸变化回调，此处是唯一能感知的时机；
+            // prune 侧 sweep 兜底（正常路径元素替换时走这里卸载）
+            if (!el.isConnected) { codeScrollRO.unobserve(el); roTargets.delete(el); continue; }
+            el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+          }
+        })
+      : null;
+    const measureCodeScrolls = () => {
       window.editor.preview.querySelectorAll('.code-scroll').forEach((el) => {
         // 必须显式 'auto'：CSS 默认是 hidden（防 Windows always-show 滚动条轨道），
         // 清空 inline 会让 CSS 接管 → 仍 hidden → 永远没滚动条
         el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+        // observe 幂等（规范：target 已在观察列表则直接返回），重复调用无副作用
+        if (codeScrollRO) { codeScrollRO.observe(el); roTargets.add(el); }
       });
+    };
+    const pruneCodeScrolls = () => {
+      if (!window.editor || !window.editor.preview) return;
+      // 清扫已被替换/移除的观察目标，防 observer 长期持有脱离 DOM 的元素
+      for (const el of roTargets) {
+        if (!el.isConnected) { codeScrollRO.unobserve(el); roTargets.delete(el); }
+      }
+      measureCodeScrolls();
+      // 同帧隐藏→恢复场景：此刻布局未必反映最终可见态，rAF 后强制布局再补测一次
+      if (codeScrollRO && !pendingScrollRecheck) {
+        pendingScrollRecheck = true;
+        requestAnimationFrame(() => {
+          pendingScrollRecheck = false;
+          if (window.editor && window.editor.preview) measureCodeScrolls();
+        });
+      }
     };
     new MutationObserver(() => requestAnimationFrame(pruneCodeScrolls))
       .observe(window.editor.preview, { childList: true, subtree: true });
     await TauriApi.onEvent('close-requested', async () => {
       await window.editor.handleAppClose();
     });
+
+    // 托盘菜单「退出」：Rust 定向发 app-quit-requested 给主窗口，强制走退出路径的协调
+    // （close-requested 会尊重 closeAction 设置——可能=最小化，与「退出」语义矛盾）。
+    // 分离窗口不监听：退出请求只发给主窗口，由 coordinateQuit 反向逐窗收口（Task 8）。
+    if (!boot.detached) {
+      await TauriApi.onEvent('app-quit-requested', async () => {
+        await window.editor.handleAppClose({ forceQuit: true });
+      });
+    } else {
+      // 分离窗口：主窗口 coordinateQuit 逐窗请求收口 → 跑自身保存询问后 ready/aborted 上报
+      // （lifecycle.js handleAppClose 分离分支）；普通关 X 走 close-requested,不经此路径。
+      await TauriApi.onEvent('app-quit-request', async () => {
+        window.editor._quitRequested = true;
+        await window.editor.handleAppClose();
+      });
+    }
 
     // 工作区目录树随外部文件增删自动刷新（由 Rust watch_folder 广播 folder-changed 事件）
     await TauriApi.onEvent('folder-changed', () => {
@@ -522,9 +615,12 @@ window.addEventListener('DOMContentLoaded', async () => {
       if (window.editor) window.editor._handleFolderWatchError(event);
     });
 
-    await TauriApi.onEvent('file-open', async (event) => {
-      const args = event.payload;
-      if (!args || args.length === 0) return;
+    // file-open 仅主窗口注册：single_instance 的 argv 定向 emit 给 main（Rust 已改 emit_to），
+    // 分离窗口注册会重复开文件（设计定案 7）
+    if (!boot.detached) {
+      await TauriApi.onEvent('file-open', async (event) => {
+        const args = event.payload;
+        if (!args || args.length === 0) return;
 
       try {
         const w = TauriApi.currentWindow();
@@ -538,44 +634,82 @@ window.addEventListener('DOMContentLoaded', async () => {
       // 导致切换工作区确认框点不到而卡在加载页；加载由 openFolderPath 内部负责。
       await window.editor.openPathsSmart(args);
     });
+    } // if (!boot.detached) file-open 门闭合
 
     updateLoadingProgress(85, tInit('progressLoadingFile'));
-    try {
-      const args = await TauriApi.getCliArgs();
-      const hadSession = await window.editor.restoreSession();
-      let currentVersion = '';
-      if (args && args.length > 0) {
-        // 启动 CLI 参数：命令行显式指定目录，直接作为工作区打开（不弹确认）
-        await window.editor.openPathsSmart(args, { confirmWorkspaceSwitch: false });
-      } else {
-        // 首次安装 / 升级后首次打开：自动展示使用说明和 demo.md
-        const lastVersion = localStorage.getItem('tizumark-app-version');
-        try {
-          currentVersion = await TauriApi.getVersion();
-        } catch (_) { /* fallback 到静默跳过 */ }
-        if (isFirstLaunch || (currentVersion && lastVersion !== currentVersion)) {
-          window.editor.openUserGuide();
-          // 同步打开 demo.md（使用说明内嵌的 demo.md 链接已可手动点开，
-          // 此处自动打开省去用户多一步点击）
+    if (boot.detached) {
+      // ---------- 分离窗口 boot：消费交接态 ----------
+      // 未保存修改与未命名 tab 都随迁在交接键里；缺键（源窗口崩溃/重复消费）则报错自关，
+      // 不留一个空编辑器窗口。消费完清键，防下次 boot 误读。
+      try {
+        const payload = TMMultiWindow.readHandoff(boot.label, localStorage);
+        if (!payload || !payload.tab) {
+          // 交接缺失/损坏必须让用户看见：toast 而非静默状态栏，
+          // 并留 5s 阅读时间再自关，避免窗口一闪而过掩盖内容丢失。
+          window.editor.reportError('E_HANDOFF_MISSING');
+          setTimeout(() => { try { TauriApi.currentWindow().destroy(); } catch (_) {} }, 5000);
+        } else {
+          const tab = window.editor.restoreDetachedTab(payload.tab);
+          // 清掉构造器默认单 tab（主窗口由 restoreSession 覆盖，分离分支改为交接态重建），
+          // 否则每个分离窗口都带一个幽灵「未命名0」空 tab
+          window.editor.tabs = [];
+          window.editor.activeTabIndex = -1;
+          // 与 addTab 同尾口径：入栈 → 元数据 → switchTab（恢复光标/滚动/预览） → 最近文件 → 会话
+          window.editor.tabs.push(tab);
+          window.editor.refreshFileMeta(tab);
+          await window.editor.switchTab(window.editor.tabs.length - 1);
+          window.editor.updateTabBar();
           try {
-            const result = await TauriApi.readBundledFile({ filename: 'demo.md' });
-            const demoContent = result && typeof result === 'object' ? result.content : result;
-            const demoPath = result && typeof result === 'object' ? result.path : 'demo.md';
-            if (demoContent && !demoContent.trim().startsWith('<!DOCTYPE') && !demoContent.trim().startsWith('<html')) {
-              await window.editor._openBundledFile('demo.md', demoContent, demoPath);
+            if (tab.filePath) window.editor.addRecentFile(tab.filePath);
+          } catch (e) { console.error('[TizuMark] addRecentFile failed:', e); }
+          window.editor.saveSession();
+          TMMultiWindow.clearHandoff(boot.label, localStorage);
+        }
+      } catch (e) {
+        console.warn('detached boot handoff failed:', e);
+        try { window.editor.reportError('E_HANDOFF_MISSING'); } catch (_) {}
+        setTimeout(() => { try { TauriApi.currentWindow().destroy(); } catch (_) {} }, 5000);
+      }
+    } else {
+      try {
+        // 主窗口 boot：清扫过期交接键（建窗后源窗口崩溃/分离窗口 boot 失败的残留）
+        TMMultiWindow.sweepStaleHandoffs(localStorage);
+        const args = await TauriApi.getCliArgs();
+        const hadSession = await window.editor.restoreSession();
+        let currentVersion = '';
+        if (args && args.length > 0) {
+          // 启动 CLI 参数：命令行显式指定目录，直接作为工作区打开（不弹确认）
+          await window.editor.openPathsSmart(args, { confirmWorkspaceSwitch: false });
+        } else {
+          // 首次安装 / 升级后首次打开：自动展示使用说明和 demo.md
+          const lastVersion = localStorage.getItem('tizumark-app-version');
+          try {
+            currentVersion = await TauriApi.getVersion();
+          } catch (_) { /* fallback 到静默跳过 */ }
+          if (isFirstLaunch || (currentVersion && lastVersion !== currentVersion)) {
+            window.editor.openUserGuide();
+            // 同步打开 demo.md（使用说明内嵌的 demo.md 链接已可手动点开，
+            // 此处自动打开省去用户多一步点击）
+            try {
+              const result = await TauriApi.readBundledFile({ filename: 'demo.md' });
+              const demoContent = result && typeof result === 'object' ? result.content : result;
+              const demoPath = result && typeof result === 'object' ? result.path : 'demo.md';
+              if (demoContent && !demoContent.trim().startsWith('<!DOCTYPE') && !demoContent.trim().startsWith('<html')) {
+                await window.editor._openBundledFile('demo.md', demoContent, demoPath);
+              }
+            } catch (_) {
+              // demo.md 读取失败不影响主功能
             }
-          } catch (_) {
-            // demo.md 读取失败不影响主功能
           }
         }
+        // 持久化当前应用版本，供下次启动比对
+        if (currentVersion) {
+          localStorage.setItem('tizumark-app-version', currentVersion);
+        }
+      } catch (e) {
+        console.warn('Failed to load session / cli args:', e);
       }
-      // 持久化当前应用版本，供下次启动比对
-      if (currentVersion) {
-        localStorage.setItem('tizumark-app-version', currentVersion);
-      }
-    } catch (e) {
-      console.warn('Failed to load session / cli args:', e);
-    }
+    } // if (boot.detached) 主/分离窗口恢复分支闭合
 
     updateLoadingProgress(100, tInit('progressReady'));
     await window.editor.initFileWatcher();

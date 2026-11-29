@@ -3,9 +3,107 @@
 // 因此方法内的 this 仍指向编辑器实例，模块之间可继续用 this.xxx() 互调。
 (function () {
   'use strict';
-  const { Tab, dialogSave } = TMConst;
+  const { Tab, dialogSave, DOC_REQUIRED_BUTTON_IDS } = TMConst;
 
   const mixin = {
+      // 零标签状态的唯一刷新入口：由 updateTabBar() 调用，而 addTab / closeTab /
+      // closeAllTabs / closeOtherTabs / reorderTab 全都经过它，不会漏状态。
+      _applyEmptyState() {
+        const empty = this.tabs.length === 0;
+        const welcome = document.getElementById('empty-welcome');
+        if (welcome) {
+          welcome.classList.toggle('hidden', !empty);
+          welcome.setAttribute('aria-hidden', empty ? 'false' : 'true');
+          if (empty) this._renderEmptyWelcome();
+        }
+        if (this.cm) {
+          const ro = this.cm.getOption && this.cm.getOption('readOnly');
+          if (empty) {
+            if (ro !== 'nocursor') {
+              this.cm.setValue('');
+              this.cm.setOption('readOnly', 'nocursor');
+            }
+          } else if (ro) {
+            this.cm.setOption('readOnly', false);
+          }
+        }
+        if (empty && this.preview) this.preview.innerHTML = '';
+        for (const id of DOC_REQUIRED_BUTTON_IDS) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          el.classList.toggle('no-doc-disabled', empty);
+          if (empty) el.setAttribute('aria-disabled', 'true');
+          else el.removeAttribute('aria-disabled');
+        }
+      },
+      // 空态欢迎页（方案 B）：大图标 + 新建/打开 + 最近文件 + 拖放与快捷键提示。
+      // 文案用 t() 动态取，切语言时 applyLanguage() 会再调一次 _applyEmptyState() 刷新。
+      // 图标串定义在方法体内（部分测试会单独 eval 方法体，模块顶层常量不在其作用域）。
+      _renderEmptyWelcome() {
+        const setText = (id, key) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = this.t(key);
+        };
+        const FILE_ICON = '<span class="ew-recent-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>';
+        setText('empty-welcome-title', 'emptyWelcomeTitle');
+        setText('empty-welcome-hint', 'emptyWelcomeHint');
+        // 只写 label span，避免 textContent 覆盖掉按钮里的 SVG 图标
+        setText('btn-empty-new-label', 'emptyWelcomeNew');
+        setText('btn-empty-open-label', 'emptyWelcomeOpen');
+        setText('empty-welcome-drop-label', 'emptyWelcomeDrop');
+        // 键位（Ctrl+N / Ctrl+O 等）包成 <kbd>，其余字符原样保留，textContent 与译文逐字一致
+        const shortcutEl = document.getElementById('empty-welcome-shortcuts');
+        if (shortcutEl) {
+          const text = this.t('emptyWelcomeShortcuts');
+          const keyRe = /([A-Za-z]+(?:\+[A-Za-z0-9]+)+)/g;
+          shortcutEl.replaceChildren();
+          let last = 0;
+          let m;
+          while ((m = keyRe.exec(text)) !== null) {
+            if (m.index > last) shortcutEl.appendChild(document.createTextNode(text.slice(last, m.index)));
+            const kbd = document.createElement('kbd');
+            kbd.className = 'ew-kbd';
+            kbd.textContent = m[0];
+            shortcutEl.appendChild(kbd);
+            last = m.index + m[0].length;
+          }
+          if (last < text.length) shortcutEl.appendChild(document.createTextNode(text.slice(last)));
+        }
+        const newBtn = document.getElementById('btn-empty-new');
+        if (newBtn) newBtn.onclick = () => this.newFile();
+        const openBtn = document.getElementById('btn-empty-open');
+        if (openBtn) openBtn.onclick = () => this.openFile();
+
+        const wrap = document.getElementById('empty-welcome-recent');
+        const listEl = document.getElementById('empty-welcome-recent-list');
+        if (!wrap || !listEl) return;
+        const recent = (this._recentFiles || []).slice(0, 5);
+        listEl.replaceChildren();
+        if (recent.length === 0) {
+          wrap.classList.add('hidden');
+          return;
+        }
+        wrap.classList.remove('hidden');
+        setText('empty-welcome-recent-title', 'emptyWelcomeRecent');
+        for (const p of recent) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'empty-welcome-recent-item';
+          item.innerHTML = FILE_ICON; // 静态常量，不含文件名/路径
+          const name = p.split(/[/\\]/).pop() || p;
+          const nameEl = document.createElement('span');
+          nameEl.className = 'empty-welcome-recent-name';
+          nameEl.textContent = name;
+          const dirEl = document.createElement('span');
+          dirEl.className = 'empty-welcome-recent-dir';
+          dirEl.textContent = p.slice(0, Math.max(0, p.length - name.length)).replace(/[/\\]$/, '');
+          item.append(nameEl, dirEl);
+          item.title = p;
+          item.onclick = () => this.openFilePath(p);
+          listEl.appendChild(item);
+        }
+      },
+
       async ensureTabLoaded(tab) {
         if (!tab) return;
         if (tab._loaded || !tab.filePath) { tab._loaded = true; return; }
@@ -42,13 +140,26 @@
         this._largeFileNoticeDismissed = false;
         this._previewFocusLine = 0;
         this.previewWindow = null;
-        this._beginPaneLoad();
+        // 空态（tabs=[] / activeTabIndex=-1）下 CM 被置为只读；建立第一个标签时先解除，
+        // 否则 setValue 虽能写入，用户随后却无法编辑。
+        if (this.cm && this.cm.getOption && this.cm.getOption('readOnly')) {
+          this.cm.setOption('readOnly', false);
+        }
+        // loading 层按需挂（issue #74）：仅目标 tab 尚未加载（会话恢复态，切过去要读盘）时
+        // 才显示——已加载 tab 内容就在内存里，整个切换几十 ms，无条件挂 loading 叠加
+        // hidePaneLoading 的 180ms 最短显示，等于每次切 tab 必闪「加载中」。
+        // 大文档重渲染的 loading 由 render() 内部 needLoad 自管（preview-controller），不依赖这层。
+        const targetTab = this.tabs[index];
+        const needsPaneLoad = !targetTab._loaded && !!targetTab.filePath;
+        if (needsPaneLoad) this._beginPaneLoad();
         try {
           const oldTab = this.activeTab;
-          oldTab.content = this.cm.getValue();
-          oldTab.cursorPos = this.cm.getCursor();
-          oldTab.scrollPos = { top: this.cm.getScrollInfo().top, left: this.cm.getScrollInfo().left };
-          oldTab.previewScrollTop = this.preview.scrollTop;
+          if (oldTab) {
+            oldTab.content = this.cm.getValue();
+            oldTab.cursorPos = this.cm.getCursor();
+            oldTab.scrollPos = { top: this.cm.getScrollInfo().top, left: this.cm.getScrollInfo().left };
+            oldTab.previewScrollTop = this.preview.scrollTop;
+          }
   
           this.activeTabIndex = index;
           const newTab = this.activeTab;
@@ -91,7 +202,7 @@
           this.highlightTreeActiveFile();
           this.syncViewModeToTab();
         } finally {
-          this._endPaneLoad();
+          if (needsPaneLoad) this._endPaneLoad();
         }
       },
       async addTab(name = '', content = '', filePath = null, kind = 'markdown') {
@@ -148,13 +259,18 @@
   
         const removeIndex = this.tabs.indexOf(tab);
         if (removeIndex === -1) return;
-  
+
+        await this._removeTabNoPrompt(tab, removeIndex);
+      },
+      // 移除 tab 的统一尾部（closeTab 保存询问后与 detachTabToWindow 撕离成功后共用）：
+      // 外部队列剔除 / 索引调整 / 空态哨兵 / 重建活动 tab / 落会话。
+      // 空态口径不变：允许 0 标签，-1 是「无活动文档」哨兵，清空交给 updateTabBar() 末尾
+      // 的 _applyEmptyState()，避免重复 setValue 触发 CM 事件。
+      async _removeTabNoPrompt(tab, removeIndex) {
         if (this._externalQueue) this._externalQueue = this._externalQueue.filter(t => t !== tab);
         this.tabs.splice(removeIndex, 1);
         if (this.tabs.length === 0) {
-          this.tabs.push(new Tab(`${this.t('untitled')}${this.untitledCounter++}`));
-          this.activeTabIndex = 0;
-          this.cm.setValue('');
+          this.activeTabIndex = -1;
         } else {
           if (removeIndex < this.activeTabIndex) {
             this.activeTabIndex--;
@@ -170,6 +286,118 @@
           this.updatePreview();
         }
         this.saveSession();
+      },
+      // 复制到新窗口（浏览器语义「在新窗口打开」）：原窗口保留 tab，新窗口开独立副本。
+      // 有 filePath 的副本互改依赖现有外部变更横幅提示（设计定案 13）；未保存未命名副本
+      // 各自独立、无冲突检测——属已知限制，用户自行取舍保存顺序。
+      async copyTabToWindow(index) {
+        return await this._openTabInWindow(index, false);
+      },
+      // 移动到新窗口（撕离，Excel/Word 拖拽语义 / #70）：原窗口移除该 tab，状态全部随迁。
+      async detachTabToWindow(index) {
+        return await this._openTabInWindow(index, true);
+      },
+      // 跨窗口 label 分配互斥：WebView2/Chromium 提供 Web Locks，
+      // 把「取 label → 写交接键 → 建窗」串行化，避免两个窗口从同一陈旧快照选到同一
+      // label、交接键互相覆盖后被失败方 clearHandoff 删掉唯一副本。无 Web Locks 时降级。
+      async _withEditorLabelLock(fn) {
+        const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+        if (!locks || typeof locks.request !== 'function') return await fn();
+        return await locks.request('tizumark-editor-window-create', fn);
+      },
+      // 共享核心：写交接键 → 建窗 →（仅 move）移除源 tab。设计：
+      // docs/superpowers/specs/2026-11-18-tab-tearoff-window-design.md。
+      // dropPt（可选，拖拽撕离专用）：{ dropClientX, dropClientY } 窗口内落点，
+      // 新窗左上角 = 窗口原点 + 落点（tearOffGeometry），替代固定级联位。
+      // 状态随迁走 localStorage 交接键（未保存修改与未命名 tab 均可迁——savedContent 一并写入，
+      // isModified 语义在新窗口原样成立）。
+      // 失败口径：建窗失败 → 保留 tab、清交接键、E_WINDOW 报错——任何路径不静默丢内容。
+      async _openTabInWindow(index, move, dropPt) {
+        // 在途防重入：并发第二次会从同一陈旧 listEditorWindows 快照取到同一 label，
+        // writeHandoff 覆盖第一份交接键、create 失败后 clearHandoff 把第一份唯一副本删掉
+        // → 未保存内容不可恢复。守卫期间重复触发（双击/按住快捷键）直接拒绝。
+        if (this._detaching) return false;
+        if (index < 0 || index >= this.tabs.length) return false;
+        const tab = this.tabs[index];
+        if (!tab) return false;
+        if (!tab._loaded && tab.filePath) await this.ensureTabLoaded(tab);
+        this._detaching = true;
+        try {
+          return await this._withEditorLabelLock(async () => {
+            const labels = await Promise.resolve(
+              typeof TauriApi.listEditorWindows === 'function' ? TauriApi.listEditorWindows() : []
+            ).catch(() => []);
+            const label = TMMultiWindow.nextEditorLabel(labels);
+            // 级联槽位 = 既有 editor 窗口数 + 1：首个撕离窗即得 28px 偏移，不与主窗口完全重叠
+            const slot = labels.filter(l => TMMultiWindow.isDetachedLabel(l)).length + 1;
+            // 主窗口几何（物理像素）÷ scaleFactor 换算逻辑像素——WebviewWindow 建窗选项是逻辑像素，
+            // 混用会在缩放屏（125%/150%）上错位；浏览器环境/取失败回退默认基几何。
+            let base = { x: 100, y: 100, width: 1200, height: 800 };
+            let monitorBounds = null;
+            try {
+              const win = TauriApi.currentWindow();
+              if (win && typeof win.innerPosition === 'function') {
+                const pos = await win.innerPosition();
+                const size = await win.outerSize();
+                const scale = (typeof win.scaleFactor === 'function') ? await win.scaleFactor() : 1;
+                base = {
+                  x: pos.x / scale, y: pos.y / scale,
+                  width: size.width / scale, height: size.height / scale,
+                };
+                // 虚拟桌面物理并集 ÷ 源窗口 scale = 统一逻辑坐标；用并集而非“当前显示器”，
+                // 既允许拖到副屏，又能阻止新窗落到桌面之外。
+                let monBounds = null;
+                if (typeof TauriApi.availableMonitors === 'function') {
+                  const union = TMMultiWindow.monitorUnionBounds(await TauriApi.availableMonitors());
+                  if (union) {
+                    monBounds = {
+                      x: union.x / scale, y: union.y / scale,
+                      width: union.width / scale, height: union.height / scale,
+                    };
+                  }
+                }
+                if (!monBounds && typeof win.currentMonitor === 'function') {
+                  const mon = await win.currentMonitor();
+                  if (mon && mon.position && mon.size) {
+                    monBounds = {
+                      x: mon.position.x / scale, y: mon.position.y / scale,
+                      width: mon.size.width / scale, height: mon.size.height / scale,
+                    };
+                  }
+                }
+                monitorBounds = monBounds;
+              }
+            } catch (_) { /* 降级默认几何 */ }
+            let geometry = TMMultiWindow.cascadeGeometry(base, slot);
+            if (dropPt) {
+              // 拖拽撕离：新窗落在松手位置，不走固定级联位
+              geometry = TMMultiWindow.tearOffGeometry(base, dropPt, geometry.width, geometry.height);
+            }
+            geometry = TMMultiWindow.clampGeometry(geometry, monitorBounds);
+
+            // 先写交接键再建窗：新窗口 boot 可能先于 createEditorWindow 返回。
+            // 写入失败（如超大内容触顶 localStorage 配额）与建窗失败同口径：保 tab、报错、不静默。
+            try {
+              TMMultiWindow.writeHandoff(label, tab, localStorage);
+            } catch (e) {
+              this.reportError('E_WINDOW', { error: e });
+              return false;
+            }
+            const created = await TauriApi.createEditorWindow(label, geometry);
+            if (!created) {
+              TMMultiWindow.clearHandoff(label, localStorage);
+              this.reportError('E_WINDOW', { error: new Error('createEditorWindow failed') });
+              return false;
+            }
+            if (move) {
+              const removeIndex = this.tabs.indexOf(tab);
+              if (removeIndex !== -1) await this._removeTabNoPrompt(tab, removeIndex);
+            }
+            return true;
+          });
+        } finally {
+          this._detaching = false;
+        }
       },
       // ---- 标签页拖拽排序 ----
       reorderTab(from, to) {
@@ -431,18 +659,17 @@
           nameSpan.textContent = tab.name;
           tabEl.appendChild(nameSpan);
   
-          if (this.tabs.length > 1) {
-            const closeBtn = document.createElement('span');
-            closeBtn.className = 'tab-close';
-            closeBtn.textContent = '\u00d7';
-            closeBtn.setAttribute('role', 'button');
-            closeBtn.setAttribute('aria-label', this.t('closeAria'));
-            closeBtn.addEventListener('click', (e) => {
-              e.stopPropagation();
-              this.closeTab(i);
-            });
-            tabEl.appendChild(closeBtn);
-          }
+          // 允许关闭所有标签页：单标签也要显示 ×（原来只在 tabs.length > 1 时渲染）。
+          const closeBtn = document.createElement('span');
+          closeBtn.className = 'tab-close';
+          closeBtn.textContent = '\u00d7';
+          closeBtn.setAttribute('role', 'button');
+          closeBtn.setAttribute('aria-label', this.t('closeAria'));
+          closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.closeTab(i);
+          });
+          tabEl.appendChild(closeBtn);
   
           tabEl.addEventListener('click', () => {
             if (this._suppressClick) { this._suppressClick = false; return; }
@@ -454,6 +681,9 @@
             if (e.button === 1) { e.preventDefault(); this.closeTab(i); return; }
             if (e.button === 0) {
               this._dragState = { from: i, startX: e.clientX, startY: e.clientY, active: false };
+              // 拖出窗口边界后 mousemove/mouseup 仍持续送达（拖拽撕离依赖越界坐标）：
+              // WebView2 在按住按钮期间由 Chromium 隐式捕获指针，无需显式 setPointerCapture
+              // （mousedown 是 MouseEvent，没有 pointerId）。
             }
           });
           // 鼠标悬停显示完整路径（含文件名）；未保存标签无 filePath 时回退文件名
@@ -465,6 +695,8 @@
         if (addBtn) tabBar.appendChild(addBtn);
         // Refresh scroll arrows after tabs change
         if (this.updateTabScrollArrows) this.updateTabScrollArrows();
+        // 空态显隐、CM 只读、按钮置灰统一在此收敛
+        this._applyEmptyState();
       },
       updateTabDisplay() {
         const tabs = document.querySelectorAll('.tab');
@@ -521,11 +753,9 @@
             if (!ok) return;
           }
         }
-        this.tabs = [new Tab(`${this.t('untitled')}${this.untitledCounter++}`)];
-        this.activeTabIndex = 0;
-        this.cm.setValue('');
+        this.tabs = [];
+        this.activeTabIndex = -1;
         this.updateTabBar();
-        this.updatePreview();
         this.saveSession();
       },
     // 标签页拖拽排序（指针事件，规避 Tauri 原生 DnD 接管）
@@ -547,6 +777,20 @@
         const ds = this._dragState;
         if (!ds) return;
         if (ds.active) {
+          // 拖出窗口边界松手 = 新窗打开该文档，落点即新窗左上角；窗口内松手走既有重排。
+          // 默认【复制】语义（原窗口保留；与菜单「在新窗口打开」同口径），
+          // Ctrl/Cmd+拖拽 = 移动（与菜单「移动到新窗口」同口径）。撕离异步自跑，不阻塞事件收尾。
+          if (window.TMMultiWindow && TMMultiWindow.tearOffPoint(
+                e.clientX, e.clientY, window.innerWidth, window.innerHeight)) {
+            const from = ds.from;
+            const drop = { dropClientX: e.clientX, dropClientY: e.clientY };
+            const move = !!(e.ctrlKey || e.metaKey);
+            this._endTabDrag();
+            this._suppressClick = true;
+            this._dragState = null;
+            this._openTabInWindow(from, move, drop).catch(() => {});
+            return;
+          }
           const to = this._tabIndexAtPoint(e.clientX, e.clientY);
           if (to != null && to !== ds.from) this.reorderTab(ds.from, to);
           this._endTabDrag();

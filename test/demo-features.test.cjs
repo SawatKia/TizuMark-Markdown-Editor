@@ -425,8 +425,20 @@ test('链接：demo 多锚点跳转行（三个中文锚点均能匹配对应标
 // ============================================================
 
 test('图片：远程 URL', async () => {
-  const { off } = renderBoth('![示例图片](https://picsum.photos/800/400)');
-  assert.ok(/<img src="https:\/\/picsum\.photos\/800\/400"[^>]*alt="示例图片"/.test(off), '远程图片应渲染');
+  const { off } = renderBoth('![示例图片](https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800)');
+  assert.ok(/<img src="https:\/\/images\.unsplash\.com\/photo-1506744038136-46273834b3fb\?w=800"[^>]*alt="示例图片"/.test(off), '远程图片应渲染');
+});
+
+test('图片：demo.md / testdemo.md 的外链图不再使用已失效的 picsum', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const NEW_URL = 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  for (const name of ['demo.md', 'testdemo.md']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+    assert.ok(!src.includes('picsum.photos'), `${name} 不应再引用已失效的 picsum.photos`);
+    assert.strictEqual(src.split(NEW_URL).length - 1, 2,
+      `${name} 的渲染效果与对应语法示例应同时指向新链接`);
+  }
 });
 
 test('图片：相对路径', async () => {
@@ -531,11 +543,12 @@ test('转义：\\* \\# \\[ \\\\ 均还原为字面量', async () => {
   assert.ok(/井号不再是标题/.test(off) && !/<h/.test(off.split('井号')[0].slice(-50)), '\\# 不应生成标题');
   assert.ok(/不再被解析为链接/.test(off), '\\[ 应还原');
   assert.ok(/反斜杠本身/.test(off), '\\\\ 应还原为单个反斜杠');
-  // 配对 \[...\] / \(...\) 也应还原为字面括号（回归：文献引用 \[J/OL\] 不应被当公式）
-  const { off: off2 } = renderBoth('引用 \\[J/OL\\] 与 \\(x\\) 均作字面量');
+  // 配对 \[...\] 应还原为字面括号（回归：文献引用 \[J/OL\] 不应被当公式）；
+  // 行内 \(...\) 默认按公式渲染，只有中文夹注/英文散文才回退为字面量。
+  const { off: off2 } = renderBoth('引用 \\[J/OL\\] 与 \\(x\\) 与 \\(见附录\\) 均不回退为垃圾');
   assert.ok(/\[J\/OL\]/.test(off2), '成对的 \\[...\\] 应还原为字面 [J/OL]');
-  assert.ok(/\(x\)/.test(off2), '成对的 \\(...\\) 应还原为字面 (x)');
-  assert.ok(!/math/.test(off2), '不应生成数学块');
+  assert.ok(/\$x\$/.test(off2), '成对的 \\(x\\) 应按公式渲染');
+  assert.ok(/\(见附录\)/.test(off2), '中文夹注 \\(见附录\\) 应还原为字面括号');
 });
 
 // ============================================================

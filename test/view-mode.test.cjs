@@ -93,7 +93,7 @@ test('viewmode: 全量增量刷新——同一源文本的重复块被删时 src
   } finally { cleanup(w); }
 });
 
-test('viewmode: applyViewMode(preview) 加 preview-mode 类并隐藏侧栏', async () => {
+test('viewmode: applyViewMode(preview) 加 preview-mode 类并同步折叠钮状态', async () => {
   const { w, ed } = await makeEditor();
   try {
     ed.setViewMode('edit');
@@ -101,8 +101,13 @@ test('viewmode: applyViewMode(preview) 加 preview-mode 类并隐藏侧栏', asy
     ed.applyViewMode();
     const container = w.document.querySelector('.editor-container');
     assert.ok(container.classList.contains('preview-mode'));
-    const sideLeft = w.document.getElementById('btn-side-left');
-    if (sideLeft) assert.ok(sideLeft.classList.contains('side-hidden'), 'preview 模式应隐藏侧栏按钮');
+    const foldEditor = w.document.getElementById('btn-fold-editor');
+    const foldPreview = w.document.getElementById('btn-fold-preview');
+    assert.ok(foldEditor && foldPreview, '应存在分屏折叠钮（拖拽条内）');
+    // 旧 side-btn 的 side-hidden 显隐已改由 CSS 状态类接管；jsdom 无布局，
+    // 这里断言 JS 侧状态机：无折叠态时 side-active 不应残留
+    assert.ok(!foldEditor.classList.contains('side-active'), 'preview 模式下编辑折叠钮不应保持激活态');
+    assert.ok(!foldPreview.classList.contains('side-active'), 'preview 模式下预览折叠钮不应保持激活态');
   } finally { cleanup(w); }
 });
 
@@ -183,7 +188,9 @@ test('viewmode: 分段控件走浅色指示器方案（无描边 / 淡底选中 
 
   const activeBlock = pick(/\.view-mode-tab\.active\s*\{[^}]*\}/, '.view-mode-tab.active');
   assert.match(activeBlock, /background-color:\s*var\(--accent-muted\)/, '选中项应为主题色淡底（实心填充在深色主题下会抢正文视觉重心）');
-  assert.match(activeBlock, /color:\s*var\(--accent-color\)/, '选中项文字应为主题色');
+  // issue #100：accent-color 直压 accent-muted 亮 4.19/暗 4.47 略低于正文线 →
+  // 亮色 accent-pressed（~10:1）/ 暗色 accent-hover（~5.4:1），均为主题色系变量
+  assert.match(activeBlock, /color:\s*var\(--accent-pressed\)/, '选中项文字应为主题色系（accent-pressed，issue #100 对比度提亮）');
   assert.match(activeBlock, /inset 0 0 0 1px color-mix/, '选中项应有主题色发丝内环（玻璃片质感，且不占布局）');
   assert.match(activeBlock, /var\(--shadow-sm\)/, '选中项应叠一档主题自带微投影');
   // 加粗靠 text-shadow 而不是 font-weight：字重变宽会让整个胶囊在切换时跳动

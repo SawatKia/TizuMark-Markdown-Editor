@@ -137,6 +137,30 @@
     return await TauriApi.dialogSave(options);
   }
 
+  // 允许 0 标签：无文档时必须拦截 / 置灰的动作清单，由 3 个集中派发点共用。
+  // 菜单按钮用 id；格式与右键动作、全局快捷键用 actionId。清单之外的入口一律放行，
+  // 保证新建、打开、文件树、拖放等恢复入口在空态下永远可用（否则用户会被困住）。
+  const DOC_REQUIRED_BUTTON_IDS = [
+    'btn-save', 'btn-save-as', 'btn-reload', 'btn-reload-menu',
+    'btn-export-html', 'btn-export-img', 'btn-export-pdf', 'btn-export-word',
+  ];
+  const DOC_FREE_MENU_ACTIONS = [
+    'file-new-file', 'file-new-folder', 'file-cut', 'file-copy', 'file-paste',
+    'file-rename', 'file-copy-path', 'file-delete',
+    'folder-open-containing', 'folder-copy-path',
+  ];
+
+  // markdown 基础 mode 配置（唯一来源，2026-11-15 定稿）：editor-core 构造编辑器实例
+  // 与 files.js 的 _applyCodeMode 打开 .md 文件必须共用同一对象——真机实锤：打开文件时
+  // setOption('mode', 'gfm')（裸字符串）会把行内格式 token 中和整个覆盖丢失，
+  // **粗体** 等重新变回 cm-strong/cm-em/cm-strikethrough/cm-comment 格式化外观。
+  // 放 TMConst 既有命名空间（check-globals 白名单口径：每模块只导出一个全局）。
+  const MD_MODE_CFG = {
+    name: 'gfm',
+    gitHubSpice: false,
+    tokenTypeOverrides: { em: 'plain', strong: 'plain', strikethrough: 'plain', codeInline: 'plain' },
+  };
+
   const api = {
     MAX_PREVIEW_LINES,
     MAX_PREVIEW_CHARS,
@@ -154,7 +178,10 @@
     EXPORT_CJK_FONT_TAIL,
     EXPORT_FALLBACK_SANS,
     FONT_LOCALE_REV,
+    DOC_REQUIRED_BUTTON_IDS,
+    DOC_FREE_MENU_ACTIONS,
     Tab,
+    MD_MODE_CFG,
     dialogOpen,
     dialogSave,
   };

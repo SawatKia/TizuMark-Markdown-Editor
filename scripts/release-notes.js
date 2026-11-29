@@ -189,19 +189,103 @@ function englishSection() {
   return lines;
 }
 
+// ════════════════════════════════════════════════════════════════════
+// 精选发布说明（按版本覆盖）：版本号命中时优先使用，跳过「逐条归纳提交」。
+// 背景：v1.2.5 起单版本提交量大（WYSIWYG 迭代 70+ 条），逐条归纳会产生
+// 大量「S91/S92」内部编号噪声，不适合直接作为发布页文案。
+// 结构红线不变：仅三个分类键（new/improve/fix），渲染仍走同一模板骨架。
+// ════════════════════════════════════════════════════════════════════
+const CURATED_NOTES = {
+  '1.2.5': {
+    new: [
+      '实时预览（所见即所得）模式：正文保持排版效果、光标所在块就地显示源码，像 Typora 一样直接写作；表格格内编辑与行列拖拽、任务复选框点击勾选、代码块编辑态语法高亮，编辑态与阅读态像素级对齐',
+      '编辑模式上下分屏：左右/上下分屏一键切换（双击分隔条或点按钮），分屏方向与比例持久化',
+      '标签页右键重命名（已保存文件同步修改磁盘文件名）',
+      '文件树：工作区标题「上一级」按钮；点击「文件」标题弹出目录选择切换工作区、点击路径打开所在文件夹；文件/文件夹拖放移动',
+      '更新器：安装包磁盘缓存（已下载不再重复下载）与「跳过此版本」',
+    ],
+    improve: [
+      '实时预览性能：进入暖启动 449→374ms、单块预渲染 131→34ms，结构编辑改为增量刷新',
+      '导出 PDF：支持直接导出（仅极旧 WebView2 回退系统打印），确认弹框排版对齐 DOCX，修复暗色主题灰底',
+      '编辑器与预览顶部内容对齐（左右与上下分屏）',
+      '行内公式定界符 \\(...\\) 默认按公式渲染，不再退化为字面括号',
+      '中文输入法（IME）在列表、标题场景的输入体验修复',
+      '分屏折叠控制钮收进拖拽条，折叠后以贴边半圆把手常驻',
+    ],
+    fix: [
+      '滚动同步偏差：编辑器滚动定位系统性偏移（横向差 2~10 行、纵向差 24~30 行），预览跟随不准',
+      '窗口最大化/还原后分栏消失',
+      '导出 PDF 灰圈根因（WebView2 背景色）',
+      '实时预览编辑态大量细节修复（引用块嵌套、块间距与阅读态不一致、文末回车等）',
+    ],
+  },
+  '1.2.6': {
+    new: [
+      '多窗口：标签页可拖拽撕离为独立编辑器窗口，右键「在新窗口打开 / 移动到新窗口」双入口，Ctrl+拖拽即移动；多窗口关闭协调、退出握手与会话恢复',
+      '全局对齐方式：设置面板新增「对齐方式」（默认 / 两端 / 居中 / 右对齐），阅读、实时预览与 DOCX 导出统一生效',
+      'PDF 导出：新增书签大纲与纸面目录页',
+      '文件树自动定位当前文档并高亮，支持路径归一化匹配',
+      '大纲面板：标签内的公式支持 KaTeX 渲染',
+    ],
+    improve: [
+      '暗色模式对比度全面优化：表格边框、代码块、行内代码、分割线、标题下划线等内容边界提亮，暗色下清晰可辨（issue #100）',
+      '暗色模式下图片增加棋盘格衬底，透明图片不再融入背景',
+      '界面多处元素（复选框、标签页、提示条、视图切换等）对比度提升，亮暗两套主题同步',
+    ],
+    fix: [
+      '阅读模式长代码块不再永久失去滚动条（滚动测量坏写入自愈兜底，issue #89）',
+      '多标签切换不再闪现「加载中」提示（loading 层按需挂载，issue #74）',
+      '容器内表格单元格行内公式不再残留占位符字面文本',
+      '行内公式 HTML 标签判定收紧，避免把普通内容误判为公式',
+      '阅读模式图片缓存修复：被引用的图片不再被误回收（LRU 上限处理）',
+    ],
+  },
+  '1.2.7': {
+    new: [],
+    improve: [],
+    fix: [
+      '修复应用内「下载更新」完全失效：检查更新能发现新版本、点下载却立刻报错（v1.2.5 引入的更新器磁盘缓存功能读错了更新元数据字段名 rawJson，v1.2.5 / v1.2.6 全部受影响）',
+    ],
+  },
+};
+
+// 顶部醒目公告（按版本注入，置于「## ⬇️ 下载」之前；未命中的版本不带公告，
+// 骨架红线不受影响）。v1.2.7：v1.2.5/1.2.6 的应用内更新死锁，必须手动下载本版。
+const TOP_NOTICES = {
+  '1.2.7': [
+    '> [!IMPORTANT]',
+    '> **⚠️ v1.2.5 / v1.2.6 用户：此两个版本不支持软件内在线升级（更新器缺陷），请手动下载本版安装包重新安装。**',
+    '>',
+    '> 安装本版（v1.2.7）后，软件内在线更新即恢复正常，后续版本无需再手动下载。',
+    '>',
+    '> - Gitee 发布页：https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/tag/v1.2.7',
+    '> - GitHub 发布页：https://github.com/tizuio/TizuMark-Markdown-Editor/releases/tag/v1.2.7',
+    '>',
+    '> **提示**：安装时直接覆盖安装即可，配置、会话与文档数据全部保留。',
+    '',
+  ],
+};
+
 function buildNotes() {
   const tag = lastTag();
   const commits = collectCommits(tag);
   const grouped = { new: [], improve: [], fix: [] };
-  const seen = new Set();
-  for (const c of commits) {
-    if (isInternalReleaseCommit(c)) continue; // 过滤发布/打包内部提交
-    if (isNoiseCommit(c)) continue; // 过滤开发过程/基础设施/文档元数据噪声
-    const cat = categorize(c);
-    const one = summarize(c);
-    if (one && !seen.has(one)) {
-      seen.add(one);
-      grouped[cat].push(one);
+  const curated = CURATED_NOTES[VERSION];
+  if (curated) {
+    grouped.new = curated.new.slice();
+    grouped.improve = curated.improve.slice();
+    grouped.fix = curated.fix.slice();
+  } else {
+    const seen = new Set();
+    for (const c of commits) {
+      if (isInternalReleaseCommit(c)) continue; // 过滤发布/打包内部提交
+      if (isNoiseCommit(c)) continue; // 过滤开发过程/基础设施/文档元数据噪声
+      const cat = categorize(c);
+      const one = summarize(c);
+      if (one && !seen.has(one)) {
+        seen.add(one);
+        grouped[cat].push(one);
+      }
     }
   }
 
@@ -213,7 +297,8 @@ function buildNotes() {
     '',
   ];
 
-  const zh = downloadSection()
+  const zh = (TOP_NOTICES[VERSION] || [])
+    .concat(downloadSection())
     .concat(head, section('新增', grouped.new), section('改进', grouped.improve), section('修复', grouped.fix), [
       '> 使用中遇到问题欢迎加 QQ 群：1035294939',
     ]);

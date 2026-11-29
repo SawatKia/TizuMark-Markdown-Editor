@@ -289,20 +289,23 @@ function applyTizuMarkCm5Patches() {
 
 applyTizuMarkCm5Patches();
 
-// TizuMark continuelist addon 本地补丁（2026-10-28 用户要求：空嵌套引用行回车逐级退出）：
+// TizuMark continuelist addon 本地补丁（2026-10-28 用户要求：空嵌套引用行回车逐级退出；
+// 2026-10-25 补充：块中间的空引用行回车 = 续行，不得跳出——否则引用块从中间断成两块）：
 // addon/edit/continuelist.js 同样由本脚本从 node_modules 再生（不进 git），修复只存在于
 // 再生后打的补丁里——口径与 applyTizuMarkCm5Patches 一致：marker 幂等跳过；锚点消失且无
 // marker = vendor 源码变了（CM 升级等）→ 失败显式报出，绝不静默跳过。
-// 行为：emptyListRE（空行项）出口原实现一次删光整行前缀——嵌套引用（> > > 空行）直接跳出
-// 所有引用层级。现按 match[2] 里 > 数逐级弹（lvl-N → lvl-N-1，光标留本行、落新前缀之后可
-// 直接敲上级内容）；仅空 lvl-1 行完全跳出（清行 + 光标落下方新行 = 原行为）。空列表项
-// （前缀无 >，quoteLvl=0）走原分支不受影响。
+// 行为：emptyListRE（空行项）出口——
+//   ① 块中间（下一行仍是引用行）：与普通行同口径续行（replacements = 换行 + 同前缀），
+//      块不断开、引用照常延续（用户反馈：块中间空 > 行回车会把引用块断成两个）；
+//   ② 块尾（下一行不再是引用行）：lvl≥2 逐级弹（lvl-N → lvl-N-1，光标留本行、落新前缀
+//      之后可直接敲上级内容）；仅空 lvl-1 行完全跳出（清行 + 光标落下方新行 = 原行为）。
+//   空列表项（前缀无 >，quoteLvl=0）走原分支不受影响。
 function applyTizuMarkContinuelistPatch() {
   const dest = path.join(LIB, 'codemirror', 'addon', 'edit', 'continuelist.js');
   let code = fs.readFileSync(dest, 'utf8');
   const patches = [
     {
-      name: '空嵌套引用行回车逐级退出（lvl-N → lvl-N-1，无上级才跳出）',
+      name: '空嵌套引用行回车：块中间续行 / 块尾逐级退出',
       marker: 'var quoteLvl = (match[2].match(/>/g) || []).length;',
       from: `        if (endOfQuote || endOfList) cm.replaceRange("", {
           line: pos.line, ch: 0
@@ -311,6 +314,37 @@ function applyTizuMarkContinuelistPatch() {
         });
         replacements[i] = "\\n";`,
       to: `        if (endOfQuote || endOfList) {
+          // 2026-10-25 用户反馈：块中间的空引用行（下一行仍是引用行）回车 = 续行——
+          // 与普通引用行同一口径（换行 + 同前缀），块不断开。只看紧邻下一行是否引用行
+          // （块中间隔空行的 "> 下文" 本就是两个独立块，不在保护范围）。
+          // 2026-10-25 追加（用户反馈「块尾回车跳不出引用块、下面闪出一串 > 又消失」）：
+          // 若光标行之下直到块尾的全部引用行都是空引用行，视觉上光标就站在块尾——但紧邻
+          // 下一行是空 > 会让「续行」口径永远命中：每轮回车在光标下方插一条新 > 行（被
+          // WYSIWYG 底部遮罩吞掉不可见），下一行永远是引用行 → 续行死循环、永远跳不出。
+          // 故先扫光标行之下的引用行：全是空 > → 按块尾口径跳出，并把这批不可见的续行
+          // 垃圾一并删掉（留着块底多一排空行，跳出后脱离遮罩又变成裸露源码）；只要其中
+          // 有一条带内容的引用行，就仍是真「块中间」，维持续行口径不拆块。
+          var nextLine = cm.getLine(pos.line + 1);
+          var inQuoteMiddle = typeof nextLine === "string" && /^\\s*>/.test(nextLine);
+          if (inQuoteMiddle) {
+            var onlyEmptyBelow = true;
+            var blockEnd = pos.line;
+            for (var ln = pos.line + 1; ; ln++) {
+              var ql = cm.getLine(ln);
+              if (typeof ql !== "string" || !/^\\s*>/.test(ql)) break;
+              blockEnd = ln;
+              if (ql.replace(/^\\s*>[> \\t]*/, "").trim() !== "") { onlyEmptyBelow = false; break; }
+            }
+            if (onlyEmptyBelow) {
+              if (blockEnd > pos.line) {
+                cm.replaceRange("", { line: pos.line + 1, ch: 0 }, { line: blockEnd + 1, ch: 0 });
+              }
+              inQuoteMiddle = false;
+            } else {
+              replacements[i] = "\\n" + match[1] + match[2] + match[5];
+            }
+          }
+          if (!inQuoteMiddle) {
           // 2026-10-28 用户要求：空嵌套引用行回车 = 逐级退出（lvl-N → lvl-N-1，光标留在
           // 本行、落在新前缀之后可直接敲上级内容）；仅无上级（空 lvl-1 行）才完全跳出
           // 引用（原行为：清行、光标落下方新行）。原实现空引用行一次删光全部 > 直接跳出
@@ -333,6 +367,7 @@ function applyTizuMarkContinuelistPatch() {
               line: pos.line, ch: pos.ch + 1
             });
             replacements[i] = "\\n";
+          }
           }
         } else {
           replacements[i] = "\\n";
@@ -361,5 +396,65 @@ function applyTizuMarkContinuelistPatch() {
 }
 
 applyTizuMarkContinuelistPatch();
+
+// TizuMark markdown 模式本地补丁（2026-11-15，删除线误触发 + 行内代码独立 token）：
+// mode/markdown/markdown.js 由本脚本从 node_modules 再生（不进 git），修复只存在于
+// 再生后打的补丁里——口径与 applyTizuMarkCm5Patches 一致：marker 幂等跳过；锚点消失
+// 且无 marker = vendor 源码变了（CM 升级等）→ 失败显式报出，绝不静默跳过。
+//   ① 恰好 2 个波浪才允许开/关删除线：3 个及以上是围栏语义（~~~lang），一律按字面
+//      文本处理、绝不改变删除线状态——标题「## 8. 波浪线围栏 ~~~（xxx）」曾因
+//      eatWhile 吞掉 3 连波浪后下一字符非空白而误开删除线，把到行尾的全部文字划掉。
+//   ② 行内代码独立 token：getType 行内分支读 tokenTypeOverrides.codeInline（缺省仍
+//      tokenTypes.code），使编辑器可单独把行内代码中和为纯文本（editor-core.js 的
+//      tokenTypeOverrides），缩进代码块/无高亮围栏体的 code(comment) 不受影响。
+function applyTizuMarkMarkdownModePatch() {
+  const dest = path.join(LIB, 'codemirror', 'mode', 'markdown', 'markdown.js');
+  let code = fs.readFileSync(dest, 'utf8');
+  const patches = [
+    {
+      name: '恰好 2 波浪才触发删除线（标题 ~~~（ 误开删除线修复）',
+      marker: '// TizuMark 补丁（2026-11-15 删除线误触发修复）',
+      from: `      if (ch === '~' && stream.eatWhile(ch)) {
+        if (state.strikethrough) {// Remove strikethrough`,
+      to: `      if (ch === '~' && stream.eatWhile(ch)) {
+        // TizuMark 补丁（2026-11-15 删除线误触发修复）：仅「恰好 2 个波浪」才允许开/关
+        // 删除线；3 个及以上是围栏语义（~~~lang），一律按字面文本处理、绝不改变删除线
+        // 状态——标题「## 8. 波浪线围栏 ~~~（xxx）」曾因 eatWhile 吞掉 3 连波浪后下一
+        // 字符非空白而误开删除线，把到行尾的全部文字划掉。
+        if (stream.current().length !== 2) { return getType(state); }
+        if (state.strikethrough) {// Remove strikethrough`,
+    },
+    {
+      name: '行内代码独立 token（tokenTypeOverrides.codeInline）',
+      marker: 'modeCfg.tokenTypeOverrides && modeCfg.tokenTypeOverrides.codeInline',
+      from: `      if (state.code) { styles.push(tokenTypes.code); }`,
+      to: `      // TizuMark 补丁（2026-11-15 行内代码独立 token）：行内代码不再复用块级代码的
+      // tokenTypes.code（comment）——tokenTypeOverrides.codeInline 可单独改写行内
+      // 代码 token，块级路径（缩进代码 / 无高亮围栏体的 tokenTypes.code）不受影响。
+      if (state.code) { styles.push(modeCfg.tokenTypeOverrides && modeCfg.tokenTypeOverrides.codeInline ? modeCfg.tokenTypeOverrides.codeInline : tokenTypes.code); }`,
+    },
+  ];
+  let bad = 0;
+  for (const p of patches) {
+    if (code.indexOf(p.marker) !== -1) {
+      console.log('[ensure-vendor] markdown 模式补丁已在（幂等跳过）：' + p.name);
+      continue;
+    }
+    if (code.indexOf(p.from) === -1) {
+      console.error(`[ensure-vendor] markdown 模式补丁锚点未找到：${p.name}（vendor 源码已变化，须更新补丁；拒绝继续以免修复静默丢失）`);
+      bad++;
+      continue;
+    }
+    code = code.replace(p.from, p.to);
+    console.log('[ensure-vendor] markdown 模式补丁已应用：' + p.name);
+  }
+  fs.writeFileSync(dest, code);
+  if (bad > 0) {
+    console.error(`[ensure-vendor] ${bad} 个 markdown 模式补丁未应用，vendor 不完整`);
+    process.exit(1);
+  }
+}
+
+applyTizuMarkMarkdownModePatch();
 
 console.log('[ensure-vendor] vendor 同步完成：src/lib（codemirror/katex/mermaid/html2canvas/markdown-it/highlight.js）');

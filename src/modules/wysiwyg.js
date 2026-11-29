@@ -776,12 +776,55 @@
           extendedSyntax: this.settings.extendedSyntax,
           skipHtml: !!parseOnly,
           maxBlocks: parseOnly ? undefined : WYSIWYG_MAX_BLOCKS,
+          htmlCache: this._wysiwygFinalHtmlCacheMap(),
         });
         if (blocks) return blocks; // [{ start, end, html }]
       }
       const lines = [];
       for (let i = 0; i < cm.lineCount(); i++) lines.push(cm.getLine(i));
       return splitBlocks(lines);
+    },
+
+    // ---------------- 块最终 HTML 缓存（跨进入复用，2026-11-01 性能） ----------------
+    // 键 = 块源文本（b.src，与 renderMarkdownBlocks 的 slice 同一文本），值 = **后处理完成
+    // 后**的最终 HTML（KaTeX/代码高亮/复选框/标题锚点等同步 stage 在 DOM 上跑完的结果）。
+    // 此前每次进入 WYSIWYG / 每次挂遮罩都要重跑整条渲染管线 + 同步后处理（块表快照离开
+    // 模式即作废）；命中缓存时两段全部跳过（真实浏览器实测 demo.md 二次进入 ~0.9s→~0.2s 量级）。
+    // 失效：键是源文本，编辑过的块自然 miss；影响输出的设置（softBreaks/tabSize/
+    // extendedSyntax/代码行号开关/暗色）变化 → 指纹不符整体清空；主题切换在 theme.js
+    // rerenderMermaid 里与 _mermaidCache 一起清。异步 stage（mermaid/图片/TOC）不进缓存：
+    // mermaid/图片已有实例级缓存（_mermaidCache/_imageBase64Cache），重挂近乎同步，命中块
+    // 仍走异步 pass 注入（见 maskWysiwygBlock）。
+    _wysiwygFinalHtmlFingerprint() {
+      const lnOn = !!(this.preview && this.preview.classList.contains('code-line-numbers'));
+      return [
+        this.settings.softBreaks ? 1 : 0,
+        this.settings.tabSize,
+        this.settings.extendedSyntax === false ? 0 : 1,
+        this.isDark ? 1 : 0,
+        lnOn ? 1 : 0,
+      ].join('|');
+    },
+    _wysiwygFinalHtmlCacheMap() {
+      const fp = this._wysiwygFinalHtmlFingerprint();
+      if (!this._wysiwygFinalHtmlCache || this._wysiwygFinalHtmlCacheFp !== fp) {
+        this._wysiwygFinalHtmlCache = new Map();
+        this._wysiwygFinalHtmlCacheFp = fp;
+      }
+      return this._wysiwygFinalHtmlCache;
+    },
+    // LRU 写入：命中即重插保新鲜；超大 HTML 不缓存（base64 大图会撑爆内存，
+    // 图片重挂走既有 _imageBase64Cache，近乎同步）
+    _wysiwygCacheFinalHtml(src, html) {
+      if (!src || !html || html.length > 262144) return;
+      const map = this._wysiwygFinalHtmlCacheMap();
+      if (map.has(src)) map.delete(src);
+      map.set(src, html);
+      const CAP = 3000;
+      if (map.size > CAP) {
+        const drop = map.keys().next().value;
+        map.delete(drop);
+      }
     },
 
     // 全量预渲染（后台步骤）：全部块边界 + 全部块 html 一次渲染完成（唯一昂贵步骤，
@@ -796,6 +839,7 @@
           tabSize: this.settings.tabSize,
           extendedSyntax: this.settings.extendedSyntax,
           maxBlocks: Infinity, // 一块不跳：全量预渲染
+          htmlCache: this._wysiwygFinalHtmlCacheMap(), // 命中块跳过整条渲染管线
         });
       }
       if (!blocks) {
@@ -923,7 +967,15 @@
       node.setAttribute('data-block-index', String(idx));
       node.setAttribute('contenteditable', 'false');
       this._wysiwygMaskTypography(node);
-      this._postProcessWysiwygNode(node);
+      if (b.finalHtml) {
+        // 最终缓存命中（html 来自 _wysiwygFinalHtmlCache）：KaTeX/高亮/复选框/锚点等
+        // 同步 stage 已包含在缓存 HTML 里，跳过重跑（异步 stage 仍照常登记，见下方）。
+      } else {
+        this._postProcessWysiwygNode(node);
+        // 现渲染块的同步后处理结果回写最终缓存（b.src 与 renderMarkdownBlocks 的 slice
+        // 同文本；chrome（编辑按钮/表工具）在下方才挂，此刻 innerHTML 是纯内容）。
+        if (b.src) this._wysiwygCacheFinalHtml(b.src, node.innerHTML);
+      }
       // 列表块 / 标题块 / 普通文字段落不挂块级「编辑」按钮（2026-10-16 用户反馈 #1：点列表行
       // 直接进该行编辑，块级源码入口多余；2026-10-19 用户反馈 #1：标题块同理；2026-07-13
       // 用户要求：普通文字右侧不需要编辑按钮——遮罩 mousedown 本就把点击映射到源码行，
@@ -1743,8 +1795,10 @@
           this._wysiwygApplyTocHtml(node, tocCache.html);
           // flush 在挂遮罩操作之外（setTimeout 0），记录值还停在占位高度 → 必须立刻
           // 刷新复测 + 滚动补偿（cm.refresh 的 pending 重断言已改为取真实滚动，见
-          // codemirror.js refresh 注释），否则下一次输入操作末才补出 591px 跳变
-          this._wysiwygRefreshAfterMaskChange();
+          // codemirror.js refresh 注释），否则下一次输入操作末才补出 591px 跳变。
+          // ⚠️ 直调 do 版本（不走合帧调度）：本路径要求刷新与注入同一任务内完成
+          //（不跳顶修复③ 契约），合帧会让「占位 → 全高」阶跃露出一帧。
+          this._wysiwygDoRefreshAfterMaskChange();
         } else {
           this._wysiwygReplaceToc(node).then(() => { if (settled()) this._wysiwygRefreshAfterMaskChange(); });
         }
@@ -1782,6 +1836,10 @@
       return null;
     },
 
+    // 异步 pass 完成后的刷新入口：**合帧调度**（2026-11-01 性能）。同一帧内多个 pass 完成
+    //（图片/mermaid/TOC 批量到齐）只做一次探针+refresh+补偿——旧实现每个 pass 各自全量
+    // cm.refresh()（历史刷新风暴：299 块 × no-op promise 曾 65s 占满主线程；存在性守卫
+    // 已挡纯文本块，本合帧再挡「真有内容的块批量完成」场景）。格编辑期照旧登记延后。
     _wysiwygRefreshAfterMaskChange() {
       try {
         const cm = this.cm;
@@ -1790,6 +1848,26 @@
           this._wysiwygPendingRefreshAfterCellEdit = true;
           return;
         }
+        if (this._wysiwygRefreshPending) return; // 本帧已排：等那次刷新一并覆盖
+        this._wysiwygRefreshPending = true;
+        const self = this;
+        // ⚠️ wysiwyg.js 禁用 rAF（全局约束，见「块高抖动补偿」测试），合帧用 setTimeout
+        this._wysiwygRefreshTimer = setTimeout(() => {
+          self._wysiwygRefreshTimer = null;
+          self._wysiwygRefreshPending = false;
+          if (self.viewMode !== 'wysiwyg') return;
+          if (self._wysiwygCellEditing) { self._wysiwygPendingRefreshAfterCellEdit = true; return; }
+          self._wysiwygDoRefreshAfterMaskChange();
+        }, 16);
+      } catch (_) { /* 调度失败退回同步执行 */ this._wysiwygRefreshPending = false; this._wysiwygDoRefreshAfterMaskChange(); }
+    },
+
+    // 刷新补偿本体（probe → refresh → 按同一行盒顶漂移补偿）：时序敏感，补偿必须紧贴
+    // refresh 前后（见不跳顶修复④），由 _wysiwygRefreshAfterMaskChange 合帧调度调用。
+    _wysiwygDoRefreshAfterMaskChange() {
+      try {
+        const cm = this.cm;
+        if (!cm) return;
         const wrapper = cm.getWrapperElement();
         // 2026-10-21「输入文字页面乱跳」补偿基准修复：改用「视口顶探针行的真实 DOM
         // 窗口位置」测 refresh 前后（同一行的盒漂移 = 视口内容的真实漂移），弃用旧
@@ -2000,7 +2078,12 @@
       const cm = this.cm;
       if (!cm || !isFinite(lineNo) || lineNo < 0 || lineNo >= cm.lineCount()) return null;
       const line = cm.getLine(lineNo);
-      const m = line.match(/^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\])/);
+      // 2026-10-25 扩引用前缀：引用/提示块内的任务行（`> - [x] 正文`）也挂了
+      // wysiwyg-task-prefix 槽（_wysiwygApplyActiveDecor 引用分支），wrapper capture 的
+      // 勾选点击会落到这里——原正则只认行首任务标记，引用行返回 null → 点击放行、
+      // 勾选无效。`(?:>[ \t]?)*` 吃逐层 `> `（缩进层与 2026-10-28 quoteMarkerZoneEnd
+      // 的逐层口径一致），其后才是列表标记。
+      const m = line.match(/^(\s*(?:>[ \t]?)*\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\])/);
       if (!m) return null;
       cm.replaceRange(m[2] === ' ' ? 'x' : ' ',
         { line: lineNo, ch: m[1].length }, { line: lineNo, ch: m[1].length + 1 }, '+wysiwygTask');
@@ -2034,6 +2117,7 @@
       if (b) {
         b.html = this.renderWysiwygBlockHtml(b.start, b.end);
         b.src = this._wysiwygBlockSource(b); // 源文本键同步，全量增量刷新才判得出变化
+        b.finalHtml = false; // 结构 HTML（非最终缓存），重挂时须重跑同步后处理并回写缓存
         this.maskWysiwygBlock(blockIdx);
       }
     },
@@ -2260,7 +2344,7 @@
         return;
       }
       // 旧块可能刚被编辑过：缓存 html 过期，重渲（与 setWysiwygActiveBlock 的 prev 处理一致）
-      if (b.html !== undefined) { b.html = this.renderWysiwygBlockHtml(b.start, b.end); b.src = this._wysiwygBlockSource(b); }
+      if (b.html !== undefined) { b.html = this.renderWysiwygBlockHtml(b.start, b.end); b.finalHtml = false; b.src = this._wysiwygBlockSource(b); }
       // 活动引用块的分段遮罩先清（与整块遮罩区间重叠，2026-10-25 引用分段口径）
       this._wysiwygClearQuoteSegments();
       this._wysiwygActiveIdx = -1;
@@ -2317,6 +2401,7 @@
       if (b) {
         b.html = this.renderWysiwygBlockHtml(b.start, b.end);
         b.src = this._wysiwygBlockSource(b); // 源文本键同步：否则全量增量刷新误判「源未变」
+        b.finalHtml = false; // 结构 HTML（非最终缓存），重挂时须重跑同步后处理并回写缓存
         this.maskWysiwygBlock(blockIdx);
       }
       // 切格（settle=false）到此为止：回写 + 重挂遮罩已完成，光标/焦点由新格接管。
@@ -3194,6 +3279,14 @@
               cm.removeLineClass(h, 'text', 'wysiwyg-quote-line');
               cm.removeLineClass(h, 'text', 'wysiwyg-quote-nested');
               for (let n = 2; n <= 6; n++) cm.removeLineClass(h, 'text', 'wysiwyg-quote-lvl-' + n); // 嵌套层级类随 nested 同撤
+              // callout 类型行类 + 引用任务行标记（2026-10-30）：随 quote-line 同撤
+              //（decor 引用分支先清后挂、同 tick 内净效果一致，无 2026-10-25 那次的闪烁
+              // 问题——那次 decor 不重挂类型类才撤不得；wysiwyg-callout-cursor-line
+              // 专用类仍由 sync 差分管，不在此撤）。
+              for (const t of ['note', 'tip', 'important', 'warning', 'caution']) {
+                cm.removeLineClass(h, 'text', 'wysiwyg-callout-' + t);
+              }
+              cm.removeLineClass(h, 'text', 'wysiwyg-quote-task-line');
               // 注：callout 光标行类（wysiwyg-callout-cursor-line + wysiwyg-callout-{type}）不在此撤——由
               // syncWysiwygActiveBlock 每 tick 现算挂/撤（同 wysiwyg-quote-cursor-line 机制）：
               // decor 先清后挂会在 sync 现算**之后**跑（setWysiwygActiveBlock 内部），刚一挂上
@@ -3427,15 +3520,28 @@
         // 正文 → 预览字体 + 次级色。行类 wysiwyg-quote-line/nested 管淡色背景盒与
         // 边缘/嵌套 padding；> 字符默认透明，仅光标行可见（wysiwyg-quote-cursor-line，
         // cursorActivity 管理，_wysiwygQuoteCurLine）。
+        // callout 类型（2026-10-30 用户图1）：类型色 --qc-bg/--qc-bar 须落到块内**所有**
+        // raw 行（CSS 类型选择器已放宽到非光标行，见 styles.css 同名规则）——此前只有光标行
+        // 有类型色，raw 区其余行回落 accent-subtle，同一盒内深浅不一。从块首行 `> [!TYPE]` 现判。
+        const calloutM = /^\s*(?:>[ \t]?)*\[!([A-Za-z]+)\]/.exec(cm.getLine(b.start) || '');
+        const calloutType = calloutM
+          && ['note', 'tip', 'important', 'warning', 'caution'].includes(calloutM[1].toLowerCase())
+          ? calloutM[1].toLowerCase() : null;
         for (let lineNo = b.start; lineNo < b.end && lineNo < cm.lineCount(); lineNo++) {
           const line = cm.getLine(lineNo);
-          if (!line || line.trim() === '') continue; // callout 内空行不装饰
+          if (!line) continue;
+          // 空引用行（`>` 或 `> `，2026-10-30 用户图3）也挂行类：底色盒在 raw 区连续 +
+          // callout 类型色不断档；纯空行维持原「不装饰」口径。
+          const blankQuote = line.trim() === '';
+          if (blankQuote && !/^\s*>/.test(line)) continue;
           const qm = /^(\s*(?:>[ \t]?)+)/.exec(line);
           if (!qm) continue;
           // 2026-10-28 用户要求：嵌套引用光标行只显一个 >（当前编辑的引用块 = 最内层），
           // 外层每层的 > 不再重复显示。最内层槽额外挂 wysiwyg-quote-slot-inner 标记，
           // 光标行显色规则（styles.css）只认这个标记 → 单层行行为不变（唯一槽即最内层）。
           const lvlCount = (qm[1].match(/>/g) || []).length;
+          let qTask = null;
+          if (!blankQuote) {
           let level = 0, pos = 0;
           while (pos < qm[1].length) {
             const gt = line.indexOf('>', pos);
@@ -3447,15 +3553,50 @@
             pos = end;
           }
           add(lineNo, qm[1].length, line.length, 'wysiwyg-quote-text');
+          // —— 引用内嵌套任务列表（2026-10-25 用户截图「引用块嵌套任务列表还是显示源码，
+          //    参考任务列表的实现方式」）：引用行此前只装饰 `> ` 槽，行内 `- [x] ` 段无任何
+          //    装饰 → 光标行（源码行）裸露「> - [x] 正文」，而独立任务列表块走上方列表分支、
+          //    复选框恒渲染。剥掉 `> ` 前缀后的剩余文本按 RE.task 匹配时，挂与列表分支
+          //    **同一组**装饰（位置整体右移 prefixLen）：bullet 单字符 → 24px 槽（::before
+          //    画复选框，恒渲染、可点），「空格 + [ ]」→ 零宽槽。24px 只钉单字符的原因同
+          //    列表分支（CM5 token 拆分下整段会拆成两个槽）。几何上天然对齐渲染态：
+          //    `> ` 槽 24px = blockquote 缩进（border 4 + padding 20），task 槽 24px =
+          //    li 复选框 16 + margin 8 → 正文落 48px，与渲染 li 正文同位。非光标行被
+          //    分段遮罩盖住，装饰无碍；光标离开后 span 随文本保留，重算时自动重建。
+          //    点击勾选走 wrapper 全局委托 _ensureWysiwygTaskBoxClick（引用行同样命中），
+          //    回写靠 _wysiwygToggleTaskLine 的引用前缀扩展。
+          //    2026-10-30 用户图5：行命中 RE.task 时另挂 wysiwyg-quote-task-line 行类，
+          //    CSS 光标态隐藏 `>` 槽文字（渲染 li 无 >，槽保留 24px 占位、checkbox 不动）。
+          const restAfterQuote = line.slice(qm[1].length);
+          qTask = RE.task.exec(restAfterQuote);
+          if (qTask) {
+            const qOff = qm[1].length;
+            const qBulletAt = qOff + qTask[1].length;
+            const qBoxAt = qBulletAt + 1 + qTask[3].length;
+            add(lineNo, qBulletAt, qBulletAt + 1,
+              'wysiwyg-task-prefix' + (/[xX]/.test(line.charAt(qBoxAt + 1)) ? ' checked' : ''));
+            add(lineNo, qBulletAt + 1, qBoxAt + 3, 'wysiwyg-task-box-zero');
+          }
+          }
           const h = cm.getLineHandle(lineNo);
           if (h) {
             cm.addLineClass(h, 'text', 'wysiwyg-quote-line');
-            if (level >= 2) cm.addLineClass(h, 'text', 'wysiwyg-quote-nested');
+            if (lvlCount >= 2) cm.addLineClass(h, 'text', 'wysiwyg-quote-nested');
             // 嵌套层级类（2026-10-28）：中间行光标行按层级画渲染同构的逐层底色/全高竖条
             // （styles.css wysiwyg-quote-lvl-N 规则）。先清后挂：层级升降（增/删一层 >）
             // 须换掉旧类；封顶 6（同列表 wysiwyg-list-lvl-N 口径）。
             for (let n = 2; n <= 6; n++) cm.removeLineClass(h, 'text', 'wysiwyg-quote-lvl-' + n);
-            if (level >= 2) cm.addLineClass(h, 'text', 'wysiwyg-quote-lvl-' + Math.min(level, 6));
+            if (lvlCount >= 2) cm.addLineClass(h, 'text', 'wysiwyg-quote-lvl-' + Math.min(lvlCount, 6));
+            // callout 类型行类（2026-10-30）：先清后挂——类型改写（[!NOTE]→[!TIP]）或退化
+            // 为普通引用时换装。与 sync 光标行差分（_setWysiwygCalloutCurClass）叠加不冲突：
+            // 本处同 tick 后跑、净效果一致，且不动 wysiwyg-callout-cursor-line 专用类。
+            for (const t of ['note', 'tip', 'important', 'warning', 'caution']) {
+              cm.removeLineClass(h, 'text', 'wysiwyg-callout-' + t);
+            }
+            if (calloutType) cm.addLineClass(h, 'text', 'wysiwyg-callout-' + calloutType);
+            // 引用内任务行标记（2026-10-30 图5）：先清后挂（行改写离开任务语法须撤）。
+            cm.removeLineClass(h, 'text', 'wysiwyg-quote-task-line');
+            if (qTask) cm.addLineClass(h, 'text', 'wysiwyg-quote-task-line');
             // callout 光标行类（2026-10-25 分段口径）不再在此挂：激活时 _wysiwygApplyActiveDecor
             // 的 curLine 是旧光标（未落目标行），判不准 → 改由 syncWysiwygActiveBlock 现算
             // 路径 _setWysiwygCalloutCurClass 管理（与 _wysiwygQuoteCurLine 同机制）。
@@ -3494,8 +3635,17 @@
           try {
             // 块内空行（松散列表项间空行等）不挂：本类行高 1.7 特异性高于空行塌缩规则
             //（.CodeMirror .cm-wysiwyg-blank .CodeMirror-line 12px），挂了会把空行撑回
-            // 全高 → 列表编辑态「多出来很多空白行」（2026-10-14 用户截图）
-            if ((cm.getLine(lineNo) || '').trim() === '') continue;
+            // 全高 → 列表编辑态「多出来很多空白行」（2026-10-14 用户截图）。
+            // 空引用行例外（2026-10-30 用户图3）：引用分支已给它挂 quote-line/类型行类
+            // （底色盒连续），这里只补**跟踪**（不挂 wysiwyg-plain-text，保空行塌缩高度）
+            // → 离开块时清理路径能把这些行类撤净。
+            if ((cm.getLine(lineNo) || '').trim() === '') {
+              if (/^\s*>/.test(cm.getLine(lineNo) || '')) {
+                const blankH = cm.getLineHandle(lineNo);
+                if (blankH) this._wysiwygPlainLines.push(blankH);
+              }
+              continue;
+            }
             const h = cm.getLineHandle(lineNo);
             if (h) {
               cm.addLineClass(h, 'text', 'wysiwyg-plain-text');
@@ -3713,7 +3863,7 @@
         this._wysiwygClearQuoteSegments();
         // 旧块刚被编辑过，缓存 html 过期，需重渲
         const b = this._wysiwygBlocks && this._wysiwygBlocks[prev];
-        if (b && b.html !== undefined) { b.html = this.renderWysiwygBlockHtml(b.start, b.end); b.src = this._wysiwygBlockSource(b); }
+        if (b && b.html !== undefined) { b.html = this.renderWysiwygBlockHtml(b.start, b.end); b.finalHtml = false; b.src = this._wysiwygBlockSource(b); }
         this.maskWysiwygBlock(prev);
       }
       const hadIdx = idx >= 0;
@@ -3900,10 +4050,11 @@
       //（幂等值差：值未变即 no-op，不触发行重渲染）
       if (nextQuote != null && nextQuote === prevQuote) this._setWysiwygQuoteCurPad(nextQuote, true, ab);
       this._wysiwygQuoteCurLine = nextQuote;
-      // —— 引用光标行「空内容」类（2026-10-31 用户截图：空引用行裸露 `> `，像破了一样）：
-      //    光标行剥掉 `> ` 前缀后内容为空白时给 pre 挂 wysiwyg-quote-blank-cur，CSS 保持
-      //    > 字符透明 → 空引用行 = 空段落 + 左竖条（与渲染态空 blockquote 一致）。输入
-      //    首字符后 cursorActivity 重判即撤（差分挂/撤，同上方 quote-cursor-line 机制）。
+      // —— 引用光标行「空内容」类（2026-10-25 用户截图「回车到新一行时，新一行没有 > 了」）：
+      //    光标行剥掉 `> ` 前缀后内容为空白时给 pre 挂 wysiwyg-quote-blank-cur（语义标记，
+      //    供 CSS/测试定位；**不再改 > 的显色**——空引用行与有内容的光标行同一口径，只显
+      //    最内层一个 >，回车前后视觉连续）。输入首字符后 cursorActivity 重判即撤
+      //    （差分挂/撤，同上方 quote-cursor-line 机制）。
       const prevQBlank = this._wysiwygQuoteBlankCurLine;
       let nextQBlank = null;
       if (nextQuote != null && isBlank(stripQuotePrefix((this.cm.getLine(nextQuote) || '')))) nextQBlank = nextQuote;
@@ -3920,6 +4071,19 @@
       if (prevCallout != null && prevCallout !== nextQuote) this._setWysiwygCalloutCurClass(prevCallout, false);
       if (nextCallout != null && nextQuote !== prevCallout) this._setWysiwygCalloutCurClass(nextQuote, true, nextCallout);
       this._wysiwygCalloutCurLine = nextCallout ? nextQuote : null;
+      // —— callout「标记行」类（2026-10-25 用户截图「编辑态和渲染态不一致」）：光标停在
+      //    `> [!NOTE]` 标记行时，这一行源码占的正是渲染态 **标题行** 的位置（实测：标记行
+      //    行盒 y 与 .alert-title 行盒重合、正文段起点也随之对齐），但此前该行按普通正文
+      //    排版（16px/常规字重/正文色）→ 用户看到的是「盒子顶部一行裸源码，Note 标题没了」。
+      //    给 pre 挂 wysiwyg-callout-marker-line，CSS 把这行按标题行排版（0.95em / 700 /
+      //    类型主题色 --qc-bar、`> ` 槽透明但保留 22px 占位）→ 标题行仍在原位，只是标题
+      //    文字换成了用户正在编辑的源码。与上方 callout 光标行类同机制（差分挂/撤，行号
+      //    失效由 prev/next 差分兜底）。
+      const prevMarker = this._wysiwygCalloutMarkerLine;
+      const nextMarker = (nextCallout && nextQuote != null && ab && nextQuote === ab.start) ? nextQuote : null;
+      if (prevMarker != null && prevMarker !== nextMarker) this._setWysiwygCurLineClass(prevMarker, 'wysiwyg-callout-marker-line', false);
+      if (nextMarker != null && nextMarker !== prevMarker) this._setWysiwygCurLineClass(nextMarker, 'wysiwyg-callout-marker-line', true);
+      this._wysiwygCalloutMarkerLine = nextMarker;
       // —— 行内标记光标行类（2026-07-13 用户反馈：①鼠标选中一段文字时编辑态源码消失
       //    ——active-line addon 对**非空选区清掉全部活动行**（updateActiveLines 跳过非空
       //    range），选区期间光标行回渲染外观；②demo.md 的 <ins> 行光标离开整列表才回
@@ -4033,19 +4197,25 @@
     // wysiwyg-callout-cursor-line（接管引用行默认盒、切换 callout 配色）+
     // wysiwyg-callout-{type}（note/tip/important/warning/caution 五类，色板经
     // --qc-bg/--qc-bar 变量与渲染/分段 .alert 盒同源——CSS 按类型设两变量，槽
-    // ::before 与 pre::before 竖条共用）。撤类时不知道旧类型，一把移除全部五类
-    //（幂等，杜绝残留）。
+    // ::before 与 pre::before 竖条共用）。
+    // 2026-10-30 职责调整：类型类已放宽到块内**所有** raw 行（decor 引用分支统一
+    // 先清后挂）。本方法只保证**光标行**类型即时正确（[!NOTE]→[!TIP] 改写时旧类
+    // 不残留——两类型类并存时 CSS 按源码序取后者，tip→note 会取错色）；OFF 只撤
+    // cursor-line 专用类、**不撤类型类**——setWysiwygActiveBlock 在 idx 未变时提前
+    // 返回、decor 不重跑，这里撤掉会让纯光标移动路径在前光标行上出现类型色缺口。
+    // 残留无害：CSS 类型选择器全部要求 .wysiwyg-quote-line 同在，decor/cleanup
+    // 的先清后挂兜底。
     _setWysiwygCalloutCurClass(n, on, type) {
       if (on) {
-        if (type) this._setWysiwygCurLineClass(n, 'wysiwyg-callout-' + type, true);
-        this._setWysiwygCurLineClass(n, 'wysiwyg-callout-cursor-line', true);
-      } else {
-        this._setWysiwygCurLineClass(n, 'wysiwyg-callout-cursor-line', false);
         this._setWysiwygCurLineClass(n, 'wysiwyg-callout-note', false);
         this._setWysiwygCurLineClass(n, 'wysiwyg-callout-tip', false);
         this._setWysiwygCurLineClass(n, 'wysiwyg-callout-important', false);
         this._setWysiwygCurLineClass(n, 'wysiwyg-callout-warning', false);
         this._setWysiwygCurLineClass(n, 'wysiwyg-callout-caution', false);
+        if (type) this._setWysiwygCurLineClass(n, 'wysiwyg-callout-' + type, true);
+        this._setWysiwygCurLineClass(n, 'wysiwyg-callout-cursor-line', true);
+      } else {
+        this._setWysiwygCurLineClass(n, 'wysiwyg-callout-cursor-line', false);
       }
     },
 
@@ -4290,24 +4460,125 @@
       }
     },
 
-    // 全量视图驻留：挂全部非活动块遮罩（单 operation 批量 DOM），并把视口扩到整篇
-    // （直接写 cm.options，不走 setOption——viewportMargin 选项处理器自带 cm.refresh()，
-    // 会多一次全量重渲染；下方显式 cm.refresh() 统一完成全量渲染 + 高度实测）。
-    // 所有行恒渲染、行高恒实测：CM refresh() 内部 estimateLineHeights（重置回源文估计）
-    // 会在同一次全量视图重渲中被重测回正——几何自愈（2026-10-09 实测：任意位置
-    // 首跳落点误差 ≤0.5px，refresh 后不漂移）。
+    // 全量视图驻留：把视口扩到整篇（直接写 cm.options，不走 setOption——viewportMargin
+    // 选项处理器自带 cm.refresh()，会多一次全量重渲染；renderWysiwygMasks 下方显式
+    // cm.refresh() 统一完成全量渲染 + 高度实测）。所有行恒渲染、行高恒实测：CM refresh()
+    // 内部 estimateLineHeights（重置回源文估计）会在同一次全量视图重渲中被重测回正——
+    // 几何自愈（2026-10-09 实测：任意位置首跳落点误差 ≤0.5px，refresh 后不漂移）。
+    // 视口优先（2026-11-01 性能）：先只挂当前视口 ± 预取块（loading 释放即首帧可交互），
+    // 其余块 _wysiwygPumpIdleMount 分批补挂（时间片预算）。整篇单 operation 同步挂全部块
+    // 是进入耗时的第二大头（实测 demo.md 881ms 中占 ~430ms），分批后首帧 ~视口挂载成本。
     _enterWysiwygFullView() {
       const cm = this.cm;
       if (!cm) return;
       try { cm.options.viewportMargin = cm.lineCount() + 100; } catch (_) { /* 失败退回默认视口 */ }
+      const blocks = this._wysiwygBlocks || [];
+      let first = -1, last = -1;
+      try {
+        const info = cm.getScrollInfo();
+        // ⚠️ CM5 scrollInfo 无视口高度字段（该取法全局禁用），取 scroller 元素
+        const vh = cm.getScrollerElement().clientHeight || 0;
+        first = this.wysiwygBlockIndexAt(cm.lineAtHeight(info.top, 'local'));
+        last = this.wysiwygBlockIndexAt(cm.lineAtHeight(info.top + vh, 'local'));
+      } catch (_) { /* 取不到视口则退回整篇首挂 */ }
+      const MARGIN = 15; // 视口上下各多挂 15 块，容住切换锚点恢复期的小幅滚动
+      const lo = Math.max(0, (first >= 0 ? first : last) - MARGIN);
+      const hi = Math.min(blocks.length, (last >= 0 ? last : first) + 1 + MARGIN);
+      const rest = [];
       try {
         cm.operation(() => {
-          for (let k = 0; k < this._wysiwygBlocks.length; k++) {
+          for (let k = 0; k < blocks.length; k++) {
             if (k === this._wysiwygActiveIdx) continue;
-            this.maskWysiwygBlock(k);
+            if (k >= lo && k < hi) this.maskWysiwygBlock(k);
+            else rest.push(k);
           }
         });
       } catch (e) { console.error('[wysiwyg] 全量遮罩挂载失败:', e); }
+      this._wysiwygIdleMountJob = rest.length ? { blocks, list: rest, pos: 0 } : null;
+      this._wysiwygPumpIdleMount();
+    },
+
+    // 分批补挂剩余块：每批 ~12ms 时间片预算，setTimeout 让帧，不阻塞输入/渲染。
+    // 块表换代（增量刷新/重键替换 _wysiwygBlocks）时按新表重建「未挂」剩余队列；
+    // 已挂/活动块跳过（maskWysiwygBlock 幂等，此处再挡一层防重复 innerHTML 解析）。
+    _wysiwygPumpIdleMount() {
+      const cm = this.cm;
+      const job = this._wysiwygIdleMountJob;
+      if (!cm || this.viewMode !== 'wysiwyg' || !this._wysiwygFull || !job) { this._wysiwygIdleMountJob = null; return; }
+      if (this._wysiwygBlocks !== job.blocks) {
+        job.blocks = this._wysiwygBlocks;
+        job.list = [];
+        const nb = job.blocks || [];
+        for (let k = 0; k < nb.length; k++) {
+          if (k !== this._wysiwygActiveIdx && !(this._wysiwygMarks && this._wysiwygMarks.has(k))) job.list.push(k);
+        }
+        job.pos = 0;
+      }
+      const t0 = Date.now();
+      try {
+        cm.operation(() => {
+          while (job.pos < job.list.length) {
+            const k = job.list[job.pos];
+            job.pos++;
+            if (k === this._wysiwygActiveIdx) continue;
+            if (!(this._wysiwygBlocks && this._wysiwygBlocks[k])) continue;
+            if (this._wysiwygMarks && this._wysiwygMarks.has(k)) continue;
+            this.maskWysiwygBlock(k);
+            if (Date.now() - t0 > 12) break;
+          }
+        });
+      } catch (e) { console.error('[wysiwyg] 分批补挂失败:', e); job.pos = job.list.length; }
+      if (job.pos < job.list.length) {
+        if (this._wysiwygIdleMountTimer) clearTimeout(this._wysiwygIdleMountTimer);
+        const self = this;
+        this._wysiwygIdleMountTimer = setTimeout(() => { self._wysiwygIdleMountTimer = null; self._wysiwygPumpIdleMount(); }, 16);
+      } else {
+        this._wysiwygIdleMountJob = null;
+        // 补挂完成：冲刷最后一批的异步 pass（mermaid/图片在视口外块上的注入）
+        this.flushWysiwygAsyncPasses();
+      }
+    },
+
+    // 补挂期间滚动到未挂区域：立即同步挂视口 ± 预取块（防源码长闪），剩余队列按
+    // 「先视口附近、后其余」重排后继续泵。块表已换代则直接交泵重建。
+    _wysiwygFullMountVisible() {
+      const cm = this.cm;
+      const job = this._wysiwygIdleMountJob;
+      if (!cm || this.viewMode !== 'wysiwyg' || !this._wysiwygFull || !job) return;
+      const blocks = this._wysiwygBlocks;
+      if (!blocks || !blocks.length) return;
+      if (blocks !== job.blocks) { this._wysiwygPumpIdleMount(); return; }
+      let first = -1, last = -1;
+      try {
+        const info = cm.getScrollInfo();
+        const vh = cm.getScrollerElement().clientHeight || 0; // CM5 scrollInfo 无 clientHeight，取 scroller
+        first = this.wysiwygBlockIndexAt(cm.lineAtHeight(info.top, 'local'));
+        last = this.wysiwygBlockIndexAt(cm.lineAtHeight(info.top + vh, 'local'));
+      } catch (_) { return; }
+      if (first < 0 && last < 0) return;
+      const MARGIN = 15;
+      const lo = Math.max(0, (first >= 0 ? first : last) - MARGIN);
+      const hi = Math.min(blocks.length, (last >= 0 ? last : first) + 1 + MARGIN);
+      const need = [];
+      for (let k = lo; k < hi; k++) {
+        if (k !== this._wysiwygActiveIdx && !(this._wysiwygMarks && this._wysiwygMarks.has(k))) need.push(k);
+      }
+      if (need.length) {
+        try {
+          cm.operation(() => { for (const k of need) this.maskWysiwygBlock(k); });
+        } catch (_) { /* 单批失败由泵兜底 */ }
+        this.flushWysiwygAsyncPasses();
+      }
+      const inWin = (k) => k >= lo && k < hi;
+      const near = [];
+      const far = [];
+      for (let p = job.pos; p < job.list.length; p++) {
+        const k = job.list[p];
+        (inWin(k) ? near : far).push(k);
+      }
+      job.list = near.concat(far);
+      job.pos = 0;
+      this._wysiwygPumpIdleMount();
     },
 
     // ---------------- IME 组合期标题字号（2026-10-19 用户反馈 #2「输入标题字号闪」） ----------------
@@ -4544,6 +4815,7 @@
         const nb = newBlocks[ni];
         if (!nb) continue;
         nb.html = (ob.html !== undefined) ? ob.html : nb.html; // 复用缓存 html
+        if (ob.html !== undefined) nb.finalHtml = !!ob.finalHtml; // finalHtml 标记随 html 传递（挂遮罩时决定是否跳过后处理）
         nextMarks.set(ni, mark);
         // 块索引位移：同步遮罩节点上的块号，点击映射才落对块
         if (ni !== oi) {
@@ -5025,10 +5297,17 @@
       let t = null;
       const self = this;
       this.cm.on('scroll', () => {
-        if (self.viewMode !== 'wysiwyg' || !self._wysiwygVirtual) return;
+        if (self.viewMode !== 'wysiwyg') return;
         if (self._wysiwygAnchorRestoring) return; // 滚动锚定的恢复性滚动，不再触发更新
-        if (t) clearTimeout(t);
-        t = setTimeout(() => { t = null; self.updateWysiwygViewportMasks(); }, 120);
+        if (self._wysiwygVirtual) {
+          if (t) clearTimeout(t);
+          t = setTimeout(() => { t = null; self.updateWysiwygViewportMasks(); }, 120);
+        } else if (self._wysiwygFull && self._wysiwygIdleMountJob) {
+          // 视口优先补挂未完成时快速滚动：把视口内未挂块立即挂上（防源码长闪），
+          // 剩余队列重排为从视口附近继续（60ms 防抖：锚定恢复的连续滚动只算一次）
+          if (t) clearTimeout(t);
+          t = setTimeout(() => { t = null; self._wysiwygFullMountVisible(); }, 60);
+        }
       });
     },
 
@@ -5436,6 +5715,12 @@
                   cm.removeLineClass(h, 'text', 'wysiwyg-quote-line');
                   cm.removeLineClass(h, 'text', 'wysiwyg-quote-nested');
                   for (let n = 2; n <= 6; n++) cm.removeLineClass(h, 'text', 'wysiwyg-quote-lvl-' + n); // 嵌套层级类随 nested 同撤
+                  // callout 类型行类 + 引用任务行标记（2026-10-30）：随 quote-line 同撤
+                  //（wysiwyg-callout-cursor-line 专用类仍由 sync 差分管，不在此撤）
+                  for (const t of ['note', 'tip', 'important', 'warning', 'caution']) {
+                    cm.removeLineClass(h, 'text', 'wysiwyg-callout-' + t);
+                  }
+                  cm.removeLineClass(h, 'text', 'wysiwyg-quote-task-line');
                   // 注：callout 光标行类（wysiwyg-callout-cursor-line + wysiwyg-callout-{type}）不在此撤——
                   // 同下款 wysiwyg-quote-cursor-line 口径：防抖重渲后 pre 按行对象重建自动带回，
                   // 撤掉则用户停手（无 cursorActivity 跟随）时光标行 callout 配色丢（2026-10-25
@@ -5509,6 +5794,17 @@
       try {
         if (this.cm && this.cm.options && this.cm.options.viewportMargin > 10) this.cm.setOption('viewportMargin', 10);
       } catch (_) { /* 忽略 */ }
+      // 视口优先补挂队列作废（离开模式/整篇重建）；合帧刷新调度一并取消
+      this._wysiwygIdleMountJob = null;
+      if (this._wysiwygIdleMountTimer) {
+        clearTimeout(this._wysiwygIdleMountTimer);
+        this._wysiwygIdleMountTimer = null;
+      }
+      if (this._wysiwygRefreshTimer != null) {
+        clearTimeout(this._wysiwygRefreshTimer);
+        this._wysiwygRefreshTimer = null;
+      }
+      this._wysiwygRefreshPending = false;
       // 预渲染块表在此清空：renderWysiwygMasks 顶部先取走快照再调本方法，
       // 其余清理路径（切模式/切标签）顺带作废未消费的预渲染结果
       this._wysiwygPreRenderedBlocks = null;

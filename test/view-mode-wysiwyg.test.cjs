@@ -541,10 +541,14 @@ test('引用行 Backspace·Delete 守卫接线 + 字面块放行 + 空白点击�
   assert.match(wsrc, /_ensureWysiwygBlankClickGuard\(\) \{/, '缺少 _ensureWysiwygBlankClickGuard');
   assert.match(wsrc, /this\._ensureWysiwygListKeyGuard\(\);\n        this\._ensureWysiwygBlankClickGuard\(\);/,
     '_ensureWysiwygBlankClickGuard 未随模式进入接线');
-  // 空引用行 `>` 保持透明（CSS）：blank-cur 类由 syncWysiwygActiveBlock 差分挂/撤
+  // 空引用行 `>` 仍显色（CSS）：blank-cur 类由 syncWysiwygActiveBlock 差分挂/撤，
+  // 2026-10-25 用户截图「回车到新一行时，新一行没有 > 了」→ 空引用行与有内容的光标行
+  // 同一口径，只显最内层一个 >（此前此处为 transparent，回车后标记凭空消失）。
   assert.ok(wsrc.indexOf('wysiwyg-quote-blank-cur') >= 0, '缺空引用行 blank-cur 类挂/撤逻辑');
-  assert.match(css, /wysiwyg-quote-cursor-line\.wysiwyg-quote-blank-cur span\[class\*="wysiwyg-quote-slot-inner"\] \{[^}]*color: transparent;/,
-    'CSS 缺空引用行 > 透明规则（wysiwyg-quote-blank-cur）');
+  assert.match(css, /wysiwyg-quote-blank-cur span\[class\*="wysiwyg-quote-slot-inner"\] \{[^}]*color: var\(--text-secondary\);/,
+    'CSS 缺空引用行 > 显色规则（wysiwyg-quote-blank-cur）：透明会让回车出的空引用行丢掉 >');
+  assert.ok(!/wysiwyg-quote-blank-cur span\[class\*="wysiwyg-quote-slot-inner"\] \{[^}]*color: transparent;/.test(css),
+    '空引用行 > 不应被置为透明（回归到「回车后新行没有 >」）');
   // 空有序项 caret 例外（2026-10-31 用户截图：`1. ` 正文空白时行尾光标不可见）
   assert.ok(wsrc.indexOf("' wysiwyg-ol-space-empty'") >= 0, '空有序项未挂 ol-space-empty 例外类');
   assert.match(css, /wysiwyg-ol-space-empty \{[^}]*width: 1px;/,
@@ -868,8 +872,8 @@ test('列表/代码块活动行渲染化 CSS：源符号透明化 + ::before 渲
     '复选框未锚定槽左缘 left:0（左漂根因是旧 -2ch 随字体度量变）');
   assert.match(css, /\.wysiwyg-task-prefix::before[\s\S]{0,400}width: 16px;[\s\S]{0,120}height: 16px;/,
     '复选框尺寸未固定 16px（与渲染 input[checkbox] 一致）');
-  assert.match(css, /wysiwyg-task-prefix::before[\s\S]{0,300}border: 1\.5px solid var\(--border-color\);/,
-    '复选框未对齐预览样式（1.5px 边框）');
+  assert.match(css, /wysiwyg-task-prefix::before[\s\S]{0,300}border: 1\.5px solid var\(--text-secondary\);/,
+    '复选框未对齐预览样式（1.5px 边框；issue #100 起边框用 --text-secondary 保暗色可见性）');
   assert.match(css, /wysiwyg-task-prefix\.checked::before[\s\S]{0,150}--color-success/, '勾选态未用主题成功色');
   assert.match(css,
     /wysiwyg-task-prefix\.checked::after[\s\S]{0,600}border-width: 0 2px 2px 0;[\s\S]{0,40}transform: rotate\(45deg\);/,
@@ -921,8 +925,12 @@ test('列表/代码块活动行渲染化 CSS：源符号透明化 + ::before 渲
   // gfm 模式 gitHubSpice 把 7–40 位十六进制串认成 SHA → cm-link token →
   // codemirror.css .cm-link { text-decoration: underline } 在编辑态漏出；渲染器不识别
   // → 不一致。必须关 gitHubSpice（普通 URL 的 cm-link 走 urlRE 分支，渲染态本有下划线，保留）。
+  // 2026-11-17：mode 配置本体已收编进 constants.js（TMConst.MD_MODE_CFG，check-globals
+  // 单全局口径），gitHubSpice 断言随迁；editor-core 经解构复用同一对象。
   const ecore = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'editor-core.js'), 'utf8');
-  assert.match(ecore, /gitHubSpice:\s*false/, 'gfm 模式未关 gitHubSpice（SHA/issue 串被认成链接，编辑态漏下划线）');
+  const cconst = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'constants.js'), 'utf8');
+  assert.match(cconst, /gitHubSpice:\s*false/, 'gfm 模式未关 gitHubSpice（SHA/issue 串被认成链接，编辑态漏下划线）');
+  assert.match(ecore, /const \{ Tab, MD_MODE_CFG \} = TMConst;/, 'editor-core 未从 TMConst 复用 MD_MODE_CFG');
   // token 的 text-decoration 也要中和（.cm-link 下划线 / .cm-strikethrough 删除线漏出）；
   // 渲染态链接口径 = .preview-content a { text-decoration:none } → 编辑态 cm-link 无下划线
   assert.match(css, /wysiwyg-plain-text span\[class[*]="cm-"\] \{[\s\S]{0,800}text-decoration: none;/,
@@ -977,8 +985,11 @@ test('遮罩须补跑预览后处理（与阅读模式 render() 同序全链，�
   // preview-controller 同款判据）
   assert.match(pblk, /preview\.classList\.contains\('code-line-numbers'\)/, '代码行号未与阅读模式同源');
   // 后处理要在 innerHTML 赋值之后、markText 之前对节点执行
+  //（窗口 300→700：2026-11-01 性能改造在 innerHTML 与后处理之间插入「最终缓存命中则跳过
+  // 同步后处理」条件分支——命中块的缓存 HTML 已含全部同步 stage 产物，语义见
+  // _wysiwygFinalHtmlCacheMap 注释）
   const mIdx = wsrc.indexOf('node.innerHTML = html;');
-  const seg = wsrc.slice(mIdx, mIdx + 300);
+  const seg = wsrc.slice(mIdx, mIdx + 700);
   assert.match(seg, /_postProcessWysiwygNode\(node\)/, '后处理未紧跟 innerHTML 赋值');
   // 共享管线本体必须真的调各 pass（两模式共用的渲染逻辑收敛在 render-post.js）
   const rpIdx = bundle.indexOf('const RenderPost = {');
@@ -1065,9 +1076,10 @@ test('全量视图驻留：直接写 cm.options 扩视口（避开 setOption 的
   // 会多一次全量重渲染（万行文档 ~1.8s，2026-10-09 实测）
   assert.match(wsrc, /cm\.options\.viewportMargin = cm\.lineCount\(\) \+ 100;/, '全量视图驻留未扩视口到整篇');
   assert.doesNotMatch(wsrc, /setOption\('viewportMargin', cm\.lineCount/, '扩视口走了 setOption（触发内置 refresh，多一次全量重渲染）');
-  // 单 operation 批量挂全部非活动块遮罩
+  // 单 operation 批量挂非活动块遮罩（窗口 800→1600：2026-11-01 视口优先改造在 operation
+  // 前插入视口范围求解——先挂视口 ±15 块、其余 _wysiwygPumpIdleMount 分批补挂，批量操作仍在）
   const eIdx = wsrc.indexOf('_enterWysiwygFullView() {');
-  const eblk = wsrc.slice(eIdx, eIdx + 800);
+  const eblk = wsrc.slice(eIdx, eIdx + 1600);
   assert.match(eblk, /cm\.operation\(\(\) => \{/, '全量挂遮罩未用单 operation 批量（逐块=数千次 display 更新）');
   // 离开所见即所得恢复默认视口余量（窗口 5800→6600：函数内含批量撤遮罩 + 活动块高亮撤行类 +
   // 正文排版行类撤除 + 块间空行间隙清理（2026-10-17），函数体变长；
@@ -1429,7 +1441,7 @@ test('公式 guard：反斜杠转义 + 反引号状态行局部（demo.md L963 \
     }
     assert.fail('提取失败（花括号失衡）: ' + name);
   }
-  const fns = ['looksLikeMath', 'looksLikeLatexMath', 'isAtBlockStart', 'escapeHTML', 'guardMathBlocks'].map(extractFn).join('\n');
+  const fns = ['looksLikeMath', 'looksLikeLatexMath', 'isAtBlockStart', 'escapeHTML', 'inlineMathPlaceholder', 'guardMathBlocks'].map(extractFn).join('\n');
   const guard = new Function(fns + '\nreturn guardMathBlocks;')();
   // 最小复现（demo.md L963 转义表行 + 其后反引号内 $...$）：
   const repro = '| 转义写法 | 显示效果 |\n| --- | --- |\n| ``\\` `` | \\` 字面反引号 |\n\n除 `$...$` 行内公式外。';
@@ -1892,8 +1904,13 @@ test('编辑态排版对齐渲染态（2026-10-14 用户截图反馈）：plain-
   // 挂了会把空行撑回全高 → 列表编辑态「多出来很多空白行」
   const plainLoop = wsrc.indexOf('this._wysiwygPlainLines = [];');
   assert.ok(plainLoop > 0, '缺 plain-text 挂行循环');
-  assert.match(wsrc.slice(plainLoop, plainLoop + 700),
-    /\(cm\.getLine\(lineNo\) \|\| ''\)\.trim\(\) === ''\) continue/, 'plain-text 挂行循环未跳过块内空行');
+  // 2026-10-30 空引用行例外（图3）：空行分支改为 if 块——空引用行只补跟踪（_wysiwygPlainLines
+  // push，清理路径撤净行类）、不挂 plain-text（挂了会把空行撑回全高 → 列表编辑态多空白行）
+  const blankSkip = wsrc.slice(plainLoop, plainLoop + 900)
+    .match(/\(cm\.getLine\(lineNo\) \|\| ''\)\.trim\(\) === ''\) \{([\s\S]{0,400}?)\n {12}\}/);
+  assert.ok(blankSkip, 'plain-text 挂行循环未跳过块内空行');
+  assert.doesNotMatch(blankSkip[1], /wysiwyg-plain-text/, '空行分支不得挂 wysiwyg-plain-text（会撑回全高）');
+  assert.match(blankSkip[1], /_wysiwygPlainLines\.push/, '空引用行须补跟踪（离开块时清理路径能撤净行类）');
   // ② gfm token 色中和：标题 cm-header（蓝）/列表 cm-variable-2（海军蓝）/引用 cm-quote（绿）
   // 等 token span 嵌在渲染化 span 内，内层 color 压过继承 → 编辑态文字发蓝。
   // plain-text 行内所有 cm-* span 统一 color:inherit
@@ -2092,14 +2109,14 @@ test('表格行/列操作（2026-10-13 用户要求）：hover 增行/增列 + �
     '行轨道未覆盖左 gutter 带（left:-24px 宽 24px = 常驻命中区，与列轨同宽；上下界随 wrap 留白 24px）');
   const rgIdx = css.indexOf('.wysiwyg-table-row-grip');
   assert.ok(rgIdx > 0, '缺行握点规则（.wysiwyg-table-row-grip，轨道内可见小把手）');
-  assert.match(css.slice(rgIdx, rgIdx + 400), /color: var\(--text-tertiary/, '行握点悬停态非中性灰点阵');
+  assert.match(css.slice(rgIdx, rgIdx + 400), /color: var\(--text-secondary/, '行握点悬停态非中性灰点阵（issue #100 起用 text-secondary 提对比）');
   const pillIdx2 = css.indexOf('.wysiwyg-table-col-pill');
   assert.ok(pillIdx2 > 0, '缺列轨道元素规则（.wysiwyg-table-col-pill，wrap 上常驻真实元素）');
   assert.match(css.slice(pillIdx2, pillIdx2 + 300), /top: 0;[\s\S]{0,160}height: 24px;/,
     '列轨道未覆盖顶 gutter 带（top:0 高 24px = wrap 上留白区，底边贴表顶，不再伸到行外）');
   const cgIdx = css.indexOf('.wysiwyg-table-col-grip');
   assert.ok(cgIdx > 0, '缺列握点规则（.wysiwyg-table-col-grip，轨道内可见小把手）');
-  assert.match(css.slice(cgIdx, cgIdx + 450), /color: var\(--text-tertiary/, '列握点悬停态非中性灰点阵');
+  assert.match(css.slice(cgIdx, cgIdx + 450), /color: var\(--text-secondary/, '列握点悬停态非中性灰点阵（issue #100 起用 text-secondary 提对比）');
   // 悬停不高亮：wysiwyg-row-hover / wysiwyg-col-hover 只作状态类，不得再有底色规则；
   // 阅读模式的行 hover 高亮（.preview-content tbody tr:hover）在遮罩上必须豁免
   assert.ok(css.indexOf('tr.wysiwyg-row-hover {') < 0, '悬停行高亮规则未移除（用户第 6 条：只有拖动才高亮）');
@@ -2372,7 +2389,8 @@ test('token 中和 + 同身 span 渲染色重申（CM5 合并同区间 marker �
   // 必须以 (0,5,1) 同前缀重申「有渲染色设计」的类（规则序在中和之后）。
   const oIdx = css.indexOf('class*="wysiwyg-quote-text"]');
   assert.ok(oIdx > 0, '缺同身 span 渲染色重申（引用正文的 --text-secondary 会被中和规则洗成主色）');
-  const oblk = css.slice(Math.max(0, oIdx - 900), oIdx + 2400);
+  // 2026-10-30：锚点后新增引用任务行 > 槽隐藏规则（约 +370 字符），窗口 2400 → 3200
+  const oblk = css.slice(Math.max(0, oIdx - 900), oIdx + 3200);
   assert.match(oblk, /wysiwyg-plain-text span\[class[*]="wysiwyg-quote-text"\][\s\S]{0,120}color: var\(--text-secondary\);/,
     '引用正文次级色未用 (0,5,1) 重申');
   // 2026-10-20：> 槽同身（cm-quote + slot）须重申透明（默认只在光标行显示），
@@ -2755,10 +2773,12 @@ test('不跳顶修复⑤（2026-10-21）：ensure-vendor 再生 vendor 后重打
   const vendor = fs.readFileSync(path.join(ROOT, 'scripts', 'ensure-vendor.mjs'), 'utf8');
   assert.match(vendor, /function applyTizuMarkCm5Patches\(\) \{/,
     'ensure-vendor 缺 CM5 补丁重打步骤（vendor 再生会抹掉不跳顶修复）');
-  // 补丁调用顺序：CM5 核心 → continuelist addon → vendor 同步完成（2026-10-28 新增 continuelist
-  // 逐级退出补丁，须同在同步完成前重打，否则 npm install 抹掉修复）
-  assert.match(vendor, /applyTizuMarkCm5Patches\(\);[\s\S]{0,4000}?applyTizuMarkContinuelistPatch\(\);\s*\n\s*console\.log\('\[ensure-vendor\] vendor 同步完成/,
-    'ensure-vendor 的 CM5/continuelist 补丁步骤未在 vendor 同步完成前调用');
+  // 补丁调用顺序：CM5 核心 → continuelist addon → markdown 模式 → vendor 同步完成
+  // （2026-10-28 新增 continuelist 逐级退出补丁，须同在同步完成前重打，否则 npm install
+  // 抹掉修复；2026-11-15 新增 markdown 模式补丁——恰好 2 波浪删除线守卫 + 行内代码
+  // 独立 token。窗口 8000 = 补丁体含块尾跳出逻辑后已逾 4000，S106 曾撑爆）
+  assert.match(vendor, /applyTizuMarkCm5Patches\(\);[\s\S]{0,8000}?applyTizuMarkContinuelistPatch\(\);[\s\S]{0,8000}?applyTizuMarkMarkdownModePatch\(\);\s*\n\s*console\.log\('\[ensure-vendor\] vendor 同步完成/,
+    'ensure-vendor 的 CM5/continuelist/markdown 补丁步骤未在 vendor 同步完成前调用');
   // 两个补丁项的幂等 marker（已打则跳过；锚点丢失则 exit 1，绝不静默）
   assert.match(vendor, /marker: 'if \(rendered\.has\(line\)\) return;'/,
     'ensure-vendor CM5 补丁项一（estimateLineHeights 跳过已渲染行）缺 marker');
@@ -2916,11 +2936,11 @@ test('S74 代码块编辑态语法色重映射到 GitHub hljs 色板（≡ 渲�
   // 规则必须带 wysiwyg-code-line 限定，经典编辑模式 token 色不动
   const scope = '.editor-container.wysiwyg-mode .CodeMirror pre.CodeMirror-line.wysiwyg-code-line';
   // 亮态 = github.min.css 色板（实测值）
-  assert.ok(css.includes(scope + ' span.cm-keyword { color: #d73a49; }'), '亮态 keyword 色不是 GitHub 色板红（#d73a49 ≡ .hljs-keyword）');
+  assert.ok(css.includes(scope + ' span.cm-keyword { color: #cf222e; }'), '亮态 keyword 色不是 GitHub 新色板红（#cf222e ≡ .hljs-keyword；issue #100 旧 #d73a49 仅 4.19:1）');
   assert.match(css, /span\.cm-def,[\s\S]{0,200}?span\.cm-property \{ color: #6f42c1; \}/, 'def/property 组色不是 GitHub 色板紫（#6f42c1 ≡ .hljs-title.function_）');
   assert.match(css, /span\.cm-number,[\s\S]{0,600}?span\.cm-type \{ color: #005cc5; \}/, 'number/atom/meta/attr/variable-3/type 组色不是 GitHub 色板蓝（#005cc5）');
   assert.match(css, /span\.cm-string,[\s\S]{0,200}?span\.cm-string-2 \{ color: #032f62; \}/, 'string 组色不是 GitHub 色板深蓝（#032f62 ≡ .hljs-string）');
-  assert.ok(css.includes(scope + ' span.cm-comment:not([class*="wysiwyg-code-fence"]) { color: #6a737d; }'), '亮态 comment 色不是 #6a737d，或缺围栏标志行排除（cm-comment 与 wysiwyg-code-fence 同身会被误染）');
+  assert.ok(css.includes(scope + ' span.cm-comment:not([class*="wysiwyg-code-fence"]) { color: #57606a; }'), '亮态 comment 色不是 #57606a（issue #100 旧 #6a737d 仅 4.41:1），或缺围栏标志行排除（cm-comment 与 wysiwyg-code-fence 同身会被误染）');
   assert.ok(css.includes(scope + ' { color: #24292e; }'), '缺亮态基色 #24292e（≡ .hljs 基色，无 token 色文本须同色）');
   // 暗态 = github-dark.min.css 色板
   const dscope = '[data-theme="dark"] ' + scope;
@@ -3208,7 +3228,9 @@ test('S83 引用/提示块活动态「渲染分段 + 光标行源码」：非光
   assert.match(wys, /renderWysiwygBlockHtml\(start, end\) \{[\s\S]{0,200}?this\._wysiwygRenderSource\(lines\.join\('\\n'\)\);/, 'renderWysiwygBlockHtml 未收口到 _wysiwygRenderSource');
   assert.match(wys, /_wysiwygRenderSource\(src\) \{/, '缺公共渲染方法 _wysiwygRenderSource');
   // ⑤ 集成点：活动块切换退/挂、光标移动同步、change 钩子、防抖重算 ×2、格编辑/模式清理
-  assert.match(wys, /const hadPrev = prev >= 0;[\s\S]{0,200}?_wysiwygClearQuoteSegments\(\);[\s\S]{0,80}?const b = this\._wysiwygBlocks && this\._wysiwygBlocks\[prev\];[\s\S]{0,160}?this\.maskWysiwygBlock\(prev\);/, 'setWysiwygActiveBlock 退活未先清分段（须在重遮 prev 之前清分段）');
+  //（第三窗口 160→260：2026-11-01 性能改造在「重渲旧块」语句中插入 b.finalHtml=false
+  // 复位——现渲染的 HTML 是结构 HTML，重挂时须重跑同步后处理并回写最终缓存）
+  assert.match(wys, /const hadPrev = prev >= 0;[\s\S]{0,200}?_wysiwygClearQuoteSegments\(\);[\s\S]{0,80}?const b = this\._wysiwygBlocks && this\._wysiwygBlocks\[prev\];[\s\S]{0,260}?this\.maskWysiwygBlock\(prev\);/, 'setWysiwygActiveBlock 退活未先清分段（须在重遮 prev 之前清分段）');
   assert.match(wys, /if \(hadIdx\) this\._wysiwygApplyQuoteSegments\(\);[\s\S]{0,60}?if \(hadPrev \|\| hadIdx\) this\._restoreWysiwygAnchor\(\);/, 'setWysiwygActiveBlock 新活动块未在锚点补偿前挂分段');
   assert.match(wys, /this\.setWysiwygActiveBlock\(activeIdx\);[\s\S]{0,200}?this\._wysiwygApplyQuoteSegments\(\);/, 'syncWysiwygActiveBlock 光标移动后未重挂分段');
   assert.match(wys, /if \(self\._wysiwygBlockIsQuote\(b\)\) self\._wysiwygApplyQuoteSegments\(\);/, 'change 钩子缺分段重挂');
@@ -3235,9 +3257,13 @@ test('S83 引用/提示块活动态「渲染分段 + 光标行源码」：非光
   assert.ok(!/\.alert-note \{\s*background: linear-gradient/.test(css), '渲染态 .alert-note 仍是渐变底色（编辑态无法与渲染态完全一致）');
   // ⑦b 光标行类型类改名 wysiwyg-callout-{type}（旧 alert-{type} 让 pre 直接命中 .alert-*
   //     渲染规则：1px inset 内环铺满整行 = 「灰色框」规则冲突根源）
-  assert.ok((css.match(/wysiwyg-callout-cursor-line\.wysiwyg-callout-\w+ \{\s*--qc-bg: var\(--alert-\w+-bg\);\s*--qc-bar:/g) || []).length >= 5, 'callout 光标行五色未收口 --qc-bg/--qc-bar 变量');
+  // 2026-10-30 类型色放宽到块内所有 raw 行（图1）：选择器不再要求 callout-cursor-line 前缀
+  assert.ok((css.match(/wysiwyg-quote-line\.wysiwyg-callout-\w+ \{\s*--qc-bg: var\(--alert-\w+-bg\);\s*--qc-bar:/g) || []).length >= 5, 'callout 五色未收口 --qc-bg/--qc-bar 变量（须落到块内所有 raw 行）');
   assert.doesNotMatch(css, /wysiwyg-callout-cursor-line\.alert-\w+/, '光标行类型类仍是 alert-{type}（pre 会命中 .alert-* 渲染规则）');
-  assert.match(css, /pre\.wysiwyg-quote-line \{[^}]*background: var\(--qc-bg, var\(--accent-subtle\)\) no-repeat;/, '光标行背景未走 --qc-bg 变量（callout 五类与引用默认无法收口单一来源）');
+  // 2026-10-30（图1 根因）：--qc-bg 是背景「色」、不受 background-size/position 约束，
+  // 会铺满整个 pre（横向满编辑区宽）→ 必须经 gradient「图」承载，底色才收得进盒
+  assert.match(css, /pre\.wysiwyg-quote-line \{[^}]*background-image: linear-gradient\(var\(--qc-bg, var\(--accent-subtle\)\), var\(--qc-bg, var\(--accent-subtle\)\)\);/, '光标行底色未走 --qc-bg 渐变图（背景色会无视 size/position 铺满全宽）');
+  assert.ok(!/pre\.wysiwyg-quote-line \{[^}]*background:\s*var\(--qc-bg/.test(css), 'quote-line 底色不得用 background-color/短手（背景色不受 background-size 约束、铺满全宽）');
   // ⑦c 边缘行全高左竖条（pre::before）：顶缘行铺满 100%、末缘行收在盒底（100%-16px margin）
   assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-block-edge-top::before \{[^}]*height: 100%;[^}]*var\(--qc-bar, var\(--accent-color\)\)/, '缺顶缘行全高竖条（pre::before）');
   assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-block-edge-bottom::before \{[^}]*height: calc\(100% - 16px\);/, '缺末缘行竖条收盒底（100%-16px margin）');
@@ -3326,8 +3352,9 @@ test('S85 嵌套引用光标行 = 渲染嵌套盒同构 + IME 组合竖排修复
   assert.match(css, /\.wysiwyg-ol-marker \{[\s\S]{0,2500}?white-space: nowrap;/, '同族先例 .wysiwyg-ol-marker nowrap 不得回退');
   assert.match(wys, /RE\.quote\.test\(text\) \? 'wysiwyg-ime-quote' : null/, 'wysiwyg.js _wysiwygImeCompositionStart 缺引用行组合期挂类');
   assert.match(wys, /_wysiwygImeCompositionEnd\(\) \{[\s\S]{0,300}?_wysiwygImeLineCls/, 'wysiwyg.js compositionend 未统一摘类');
-  // ③ JS：lvl-N 行类挂/撤（decor 按 > 数挂、封顶 6；两处引用行类清算随 nested 同撤）
-  assert.match(wys, /wysiwyg-quote-lvl-' \+ Math\.min\(level, 6\)/, 'wysiwyg.js decor 缺 lvl-N 行类挂载');
+  // ③ JS：lvl-N 行类挂/撤（decor 按 > 数挂、封顶 6；两处引用行类清算随 nested 同撤）。
+  //    2026-10-30 变量 level → lvlCount（空引用行跳过 span 循环后行类仍需层级数）
+  assert.match(wys, /wysiwyg-quote-lvl-' \+ Math\.min\(lvlCount, 6\)/, 'wysiwyg.js decor 缺 lvl-N 行类挂载');
   const lvlRmCount = (wys.match(/wysiwyg-quote-lvl-' \+ n/g) || []).length;
   assert.ok(lvlRmCount >= 3, 'wysiwyg.js lvl-N 先清后挂/清算不足 3 处（decor + 两处行类清算），实际 ' + lvlRmCount);
   // ④ 驱动回归接线
@@ -3581,14 +3608,18 @@ test('S92 嵌套空行弹级到最外层后接缝着色（2026-10-29 用户截�
 test('S94 引用光标行高亮 = 统一实色灰带（2026-10-29 用户截图：首/末行更高、有深有暗、宽度与内容所在盒不一致）', () => {
   const css = fs.readFileSync(path.join(ROOT, 'src', 'styles.css'), 'utf8');
   const driver = fs.readFileSync(path.join(ROOT, 'scripts', 'wysiwyg-browser-check.mjs'), 'utf8');
-  // ① 灰带 = 光标行（非 callout）pre::after 实色带：色 --qc-cursor（14% 文字色×底色，
-  //   不透明 → 不随底色合成出深浅差）、左/右 = 最内层盒缘（32+24×(N−1) / 32+20×(N−1)）、
+  // ① 灰带 = 光标行 pre::after 实色带（2026-10-25 用户要求引用/提示块统一：callout 不再
+  //   排除——此前 callout 光标行整行盒铺 --qc-bg 平色含边缘 padding = 满宽色条）：
+  //   色 --qc-cursor（14% 文字色×底色，不透明 → 不随底色合成出深浅差）、
+  //   左/右 = 最内层盒缘（32+24×(N−1) / 32+20×(N−1)）、
   //   顶/高 = 文本行域（--qc-tp/--qc-pb 镜像行 padding → 首/末/中间行同高）、
   //   z-index:-1 + pre z-index:0（带在底色上、竖条/文本下）。
-  assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-quote-cursor-line:not\(\.wysiwyg-callout-cursor-line\) \{\s*--qc-cursor: color-mix\(in srgb, var\(--text-primary\) 14%, var\(--bg-primary\)\);\s*z-index: 0;\s*\}/,
+  assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-quote-cursor-line \{\s*--qc-cursor: color-mix\(in srgb, var\(--text-primary\) 14%, var\(--bg-primary\)\);\s*z-index: 0;\s*\}/,
     'styles.css 缺光标行 --qc-cursor 实色灰定义 + z-index:0 层叠上下文');
-  assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-quote-cursor-line:not\(\.wysiwyg-callout-cursor-line\)::after \{\s*content: '';\s*position: absolute;\s*left: calc\(var\(--wysiwyg-line-inset, 32px\) \+ 24px \* \(var\(--qtext-lvl, 1\) - 1\)\);\s*right: calc\(var\(--wysiwyg-line-inset, 32px\) \+ 20px \* \(var\(--qtext-lvl, 1\) - 1\)\);\s*top: var\(--qc-tp, 0px\);\s*height: calc\(100% - var\(--qc-tp, 0px\) - var\(--qc-pb, 0px\)\);\s*background: var\(--qc-cursor\);\s*z-index: -1;\s*pointer-events: none;\s*\}/,
+  assert.match(css, /pre\.wysiwyg-quote-line\.wysiwyg-quote-cursor-line::after \{\s*content: '';\s*position: absolute;\s*left: calc\(var\(--wysiwyg-line-inset, 32px\) \+ 24px \* \(var\(--qtext-lvl, 1\) - 1\)\);\s*right: calc\(var\(--wysiwyg-line-inset, 32px\) \+ 20px \* \(var\(--qtext-lvl, 1\) - 1\)\);\s*top: var\(--qc-tp, 0px\);\s*height: calc\(100% - var\(--qc-tp, 0px\) - var\(--qc-pb, 0px\)\);\s*background: var\(--qc-cursor\);\s*z-index: -1;\s*pointer-events: none;\s*\}/,
     'styles.css 缺灰带 ::after 规则（最内层盒宽 × 文本行域、带下层序、无事件穿透）');
+  assert.ok(!/wysiwyg-quote-cursor-line:not\(\.wysiwyg-callout-cursor-line\)::after/.test(css),
+    '灰带不得再排除 callout（提示块光标行统一灰带，回退 = 满宽平色条）');
   // ② --qc-tp/--qc-pb 镜像 = 行盒 padding 的逐条对应（选择器/值与 padding 规则一一对应；
   //   含 S90 动态 cur-tp/cur-bp 与 S86 分级边缘距 —— 缺任一条 → 该形态行灰带高 ≠ 27.2）
   const mirrorCases = [
@@ -3673,4 +3704,27 @@ test('S99 WYSIWYG 不画 active-line 蓝底 + 光标色恒定（2026-10-25 用�
     /\.editor-container\.wysiwyg-mode[^{]*\{[^}]*caret-color: transparent/,
     'WYSIWYG 编辑面不得把 caret-color 设成 transparent',
   );
+});
+
+test('S106 引用块尾回车跳出（2026-10-25 用户反馈：块尾多次回车跳不出引用块、下方闪出一串 > 又自动消失）', () => {
+  const addon = fs.readFileSync(path.join(ROOT, 'src', 'lib', 'codemirror', 'addon', 'edit', 'continuelist.js'), 'utf8');
+  const vendorScript = fs.readFileSync(path.join(ROOT, 'scripts', 'ensure-vendor.mjs'), 'utf8');
+  // 根因：空引用行回车的「块中间续行」口径只看紧邻下一行是否引用行——用户块尾的空 >
+  // 续行产物落在光标下方（WYSIWYG 底部遮罩吞掉不可见），下一行永远是引用行 → 续行
+  // 死循环、永远跳不出。修复：光标行之下直到块尾全是空引用行 → 按块尾口径跳出，并
+  // 把这批不可见的续行垃圾一并删掉；下方还有带内容的引用行才维持续行口径（不拆块）。
+  // addon 是 vendor 再生文件——断言补丁源（受跟踪）+ 再生产物（本机状态）两层。
+  assert.ok(vendorScript.includes('var onlyEmptyBelow = true;'),
+    'ensure-vendor.mjs continuelist 补丁缺「块尾全空引用行判定」（onlyEmptyBelow 扫描缺失）');
+  assert.ok(addon.includes('var onlyEmptyBelow = true;'),
+    'continuelist.js 缺「块尾全空引用行判定」（onlyEmptyBelow 扫描缺失）');
+  assert.ok(addon.includes('if (typeof ql !== "string" || !/^\\s*>/.test(ql)) break;'),
+    'continuelist.js 缺块尾扫描终止条件（非引用行/EOF 即止）');
+  assert.ok(addon.includes('if (ql.replace(/^\\s*>[> \\t]*/, "").trim() !== "") { onlyEmptyBelow = false; break; }'),
+    'continuelist.js 缺「带内容的引用行 → 仍按块中间续行」判定（会拆块回归 S87 前的断块问题）');
+  assert.ok(addon.includes('cm.replaceRange("", { line: pos.line + 1, ch: 0 }, { line: blockEnd + 1, ch: 0 });'),
+    'continuelist.js 跳出前未删除光标行之下的空引用行垃圾（块底残留一排空行/裸源码）');
+  // 续行口径保留：下方有内容行时仍续行（2026-10-25 上轮「块中间回车断成两块」的回归保护）
+  assert.ok(addon.includes('replacements[i] = "\\n" + match[1] + match[2] + match[5];'),
+    'continuelist.js 块中间续行口径丢失（空引用行回车会拆开引用块）');
 });

@@ -115,6 +115,7 @@
         setRowLabel('set-tab-size', t('tabSize'));
         setRowLabel('set-line-wrap', t('lineWrap'));
         setRowLabel('set-line-numbers', t('lineNumbers'));
+        setRowLabel('set-code-folding', t('codeFolding'));
         setRowLabel('set-preview-font-size', t('previewFontSize'));
         setRowLabel('set-line-height', t('lineHeight'));
         // 编辑器 / 预览 分组的标题条用各自分组内稳定控件锚定（字号滑块已移入「自定义字体」分组，
@@ -130,8 +131,11 @@
         setRowLabel('set-code-line-numbers', t('codeLineNumbers'));
         setRowLabel('set-code-wrap', t('codeBlockWrap'));
         setRowLabel('set-code-scroll', t('codeScroll'));
+        setRowLabel('set-preview-align', t('previewAlign'));
         setRowLabel('set-custom-bg', t('customBg'));
         setRowLabel('set-close-action', t('closeAction'));
+        setRowLabel('set-pdf-toc-depth', t('pdfTocDepth'));
+        setRowLabel('set-pdf-toc-enabled', t('pdfTocEnabled'));
         setRowLabel('set-clear-tabs-on-quit', t('clearTabsOnQuit'));
         setRowLabel('set-autosave-days', t('autosaveRetention'));
         setRowLabel('set-show-dot-folders', t('showDotFolders'));
@@ -202,6 +206,7 @@
         document.getElementById('confirm-dialog-cancel').textContent = t('cancel');
         // 配色方案自绘下拉：随语言刷新选项文案（optionsProvider 依赖注入 t）
         if (this._selects && this._selects.colorScheme) this._selects.colorScheme.applyI18n(t);
+        if (this._selects && this._selects.pdfTocDepth) this._selects.pdfTocDepth.applyI18n(t);
         // 三个字体 FontPicker 的 i18n（占位符/默认项/无匹配文案）；须 bind(this) 否则 t 的 this 指向 FontPicker
         for (const k of ['editor', 'preview', 'code']) {
           const p = this._fontPickers && this._fontPickers[k];
@@ -562,6 +567,8 @@
           'preview-select-all': 'selectAll',
           'preview-copy-html': 'copyAsHTML',
           'preview-find': 'findInPreview',
+          'tab-open-in-window': 'openInNewWindow',
+          'tab-move-to-window': 'moveToNewWindow',
           'tab-close': 'closeTab',
           'tab-close-others': 'closeOther',
           'tab-close-all': 'closeAll',
@@ -583,6 +590,7 @@
         // 自绘下拉：随语言刷新选项文案（替代原生 select，展开面板可主题化 + 完整 ARIA）
         if (this._selects && this._selects.themeMode) this._selects.themeMode.applyI18n(t);
         if (this._selects && this._selects.colorScheme) this._selects.colorScheme.applyI18n(t);
+        if (this._selects && this._selects.pdfTocDepth) this._selects.pdfTocDepth.applyI18n(t);
         if (this._selects && this._selects.language) this._selects.language.applyI18n(t);
         if (this._selects && this._selects.tabSize) this._selects.tabSize.applyI18n(t);
         if (this._selects && this._selects.lineHeight) this._selects.lineHeight.applyI18n(t);
@@ -598,6 +606,8 @@
         if (this._outlineFilterSelect) this._outlineFilterSelect.applyI18n(t);
         // 自定义字体区（空状态 + 编辑/预览字体下拉的「跟随方案」）随语言刷新
         this.renderCustomFontSettings();
+        // 空态欢迎页文案用 t() 动态取，切语言时重新渲染（若当前有文档则只是幂等显隐）
+        if (this._applyEmptyState) this._applyEmptyState();
       },
   };
 

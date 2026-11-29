@@ -65,9 +65,24 @@ function remarkSourceLine() {
 }
 
 // ---- rehype plugin: assign stable slug ids to headings (for in-doc anchor links) ----
-function getTextContent(node) {
+// 本次 renderMarkdown 调用的 math 占位符表（guardMathBlocks 产物，含原始公式文本）。
+// processor 是复用单例，rehypeHeadingIds 无法按次传参，由 renderMarkdown 在
+// processSync 前后设置/恢复（保存旧值防嵌套渲染重入互相覆盖）。
+// 标题内的行内公式在管线中是 <!--MATHBLOCK_N--> 占位注释，slug 计算必须还原其原文，
+// 否则预览侧 heading id 缺失公式文本（如 `## 标题 $E=mc^2$ 尾` 产出 id="标题-尾"），
+// 与大纲侧（原始 markdown 提取，id="标题-emc2-尾"）对不上 → 点击大纲跳转失败。
+let _currentMathPlaceholders = null;
+
+function getTextContent(node, placeholders) {
   if (node.type === 'text') return node.value;
-  if (node.children) return node.children.map(getTextContent).join('');
+  // math 占位注释 → 用占位符保存的原始数学文本（含 $ 定界符）参与 slug；
+  // 定界符本身非字母数字，slugify 时与大纲侧一样被剥掉，两侧结果一致。
+  if (node.type === 'comment' && placeholders) {
+    const m = /^MATHBLOCK_(\d+)$/.exec(node.value || '');
+    const ph = m ? placeholders[Number(m[1])] : null;
+    if (ph) return ph.text || '';
+  }
+  if (node.children) return node.children.map((child) => getTextContent(child, placeholders)).join('');
   return '';
 }
 
@@ -89,10 +104,11 @@ function slugifyHeading(text) {
 
 function rehypeHeadingIds() {
   return (tree) => {
+    const placeholders = _currentMathPlaceholders;
     const used = new Map();
     visit(tree, 'element', (node) => {
       if (!/^h[1-6]$/.test(node.tagName)) return;
-      const text = getTextContent(node);
+      const text = getTextContent(node, placeholders);
       if (!text) return;
       let slug = slugifyHeading(text) || 'section';
       if (used.has(slug)) {
@@ -223,6 +239,16 @@ function isAtBlockStart(content, i) {
 
 // Guard math blocks: $$...$$ → <!--MATHBLOCK_N--> and $...$ → <!--MATHBLOCK_N-->
 
+// 行内公式占位符必须包 <span>：裸 <!--MATHBLOCK_N--> 若落在「块内容开头」（段落行首、
+// 列表项标记后、引用前缀后），CommonMark 会把行首 HTML 注释解析为 HTML 块（type 2），
+// 该行整行进入原始 HTML —— 后续的 **加粗**/斜体/链接全部不再解析（用户 MOT 笔记实测：
+// 行首 $4.5/8.33=0.54$ 后的粗体失效）。<span> 开标签后同行还有占位符内容，不满足
+// type-7「标签独占一行」条件，行落到段落上下文，内联解析正常进行；行中场景 span 为
+// 中性内联元素，零副作用。restoreMathBlocks 按标记字符串替换，占位符本体不变。
+function inlineMathPlaceholder(idx) {
+  return '<span><!--MATHBLOCK_' + idx + '--></span>';
+}
+
 // 行内 $...$ 允许前后带空格，但前后都带空格时容易误把 "$ 100 $" "$ or $" 这类货币/短词当成数学。
 // 用简单启发式判断 inner 是否像数学：含反斜杠、下标/上标、花括号、运算符/关系符等。
 function looksLikeMath(inner) {
@@ -238,12 +264,30 @@ function looksLikeMath(inner) {
   return false;
 }
 
-// LaTeX 定界符 \(...\) / \[...\] 的保守判定：inner 须具备 LaTeX 数学特征才当公式。
-// 只认「反斜杠命令（\frac/\alpha/\pi...）」与上标（^）；
-// 刻意不含运算符/花括号/下划线（旧版无条件拦截曾把文献引用 \[J/OL\] 误判为块级公式，
-// v1.2.2 因此移除；下划线常见于文件名/标识符如 my_paper_v2，作特征会误判，下标请用 $a_i$）。
+// LaTeX 定界符判定。行内与块级刻意采用**不同**策略，因为两者的冲突面不同：
+//
+//  - 块级 \[...\]：保守。只认「反斜杠命令（\frac/\alpha/\pi...）」与上标（^）。
+//    旧版无条件拦截曾把文献引用 \[J/OL\]、\[1\] 误判为块级公式（v1.2.2 因此收紧）；
+//    下划线/方括号都不能作特征——文件名 my_paper_v2 之类会误判。
+//  - 行内 \(...\)：宽松。\(...\) 是 KaTeX 生态的标准行内定界符，作者写出即显式声明为公式。
+//    漏判代价（公式退化成字面括号，如 (S_{k,t} = 1.0)）远高于误判，且实测真实文档中
+//    30% 的行内公式因「无命令无上标」被漏判。故默认按公式处理，只在两种明确不是数学时
+//    回退：inner 含中文（夹注，如 \(见附录\)）、含连续英文单词（散文，如 \(hello world\)）。
 function looksLikeLatexMath(inner) {
   return /\\[a-zA-Z]+|\^/.test(inner);
+}
+
+// 行内 \(...\) 专用判定：默认是公式，仅排除「明显不是数学」的情形。
+// 判定顺序有意如此——先认反斜杠命令：\text{max value}、\mathrm{drift} 这类命令里的
+// 自然语言是公式内容的一部分，不能被后面的散文规则误杀。
+// 注意不要复用块级的 looksLikeLatexMath——那会让 (k)、(T_S)、(F=5) 这类合法公式退化。
+function looksLikeInlineLatexMath(inner) {
+  const t = inner.trim();
+  if (!t) return false;                                                   // \(\)
+  if (/\\[a-zA-Z]+/.test(t)) return true;                                 // 显式 LaTeX 命令 → 公式
+  if (/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(t)) return false;  // 中文/全角标点 → 夹注
+  if (/[A-Za-z]{2,}[ \t]+[A-Za-z]{2,}/.test(t)) return false;             // 连续英文单词 → 散文
+  return true;
 }
 
 function guardMathBlocks(content) {
@@ -255,6 +299,7 @@ function guardMathBlocks(content) {
   let inDoubleBacktick = false;
   let inCodeBlock = false;
   let codeFenceCount = 0;
+  let fenceChar = ''; // 开栏字符：'`' 或 '~'（同字符才能关栏，同 extractFootnotes 口径）
   let inCodeTag = false;
 
   while (i < len) {
@@ -279,13 +324,43 @@ function guardMathBlocks(content) {
         if (!inCodeBlock) {
           inCodeBlock = true;
           codeFenceCount = btCount;
+          fenceChar = '`';
           result += content.substring(i, i + btCount);
           i += btCount;
           continue;
-        } else if (btCount >= codeFenceCount) {
+        } else if (fenceChar === '`' && btCount >= codeFenceCount) {
           inCodeBlock = false;
+          fenceChar = '';
           result += content.substring(i, i + btCount);
           i += btCount;
+          continue;
+        }
+      }
+    }
+
+    // Track tilde fences (~~~，行首判定)：原实现只认反引号围栏，~~~ 代码块内的
+    // $$...$$ 会被误判成数学块占位、代码内容被毁（2026-11-15 代码块保真审计）。
+    // 行首 = 全部前导字符是空格的行头；同字符同长度口径关栏，``` 块内的 ~~~ 字面量不翻转。
+    if (content[i] === '~' && (i === 0 || (() => {
+      let j = i - 1;
+      while (j >= 0 && content[j] === ' ') j--;
+      return j < 0 || content[j] === '\n' || content[j] === '\r';
+    })())) {
+      let tdCount = 1;
+      while (i + tdCount < len && content[i + tdCount] === '~') tdCount++;
+      if (tdCount >= 3) {
+        if (!inCodeBlock) {
+          inCodeBlock = true;
+          codeFenceCount = tdCount;
+          fenceChar = '~';
+          result += content.substring(i, i + tdCount);
+          i += tdCount;
+          continue;
+        } else if (fenceChar === '~' && tdCount >= codeFenceCount) {
+          inCodeBlock = false;
+          fenceChar = '';
+          result += content.substring(i, i + tdCount);
+          i += tdCount;
           continue;
         }
       }
@@ -355,10 +430,9 @@ function guardMathBlocks(content) {
       continue;
     }
 
-    // LaTeX 定界符 \(...\) / \[...\]：保守恢复（v1.2.0 曾无条件支持，v1.2.2 因与 CommonMark
-    // 转义冲突——文献引用 \[J/OL\] 被误判为公式——而移除）。现仅当「同段闭合 + inner 具备
-    // LaTeX 数学特征（looksLikeLatexMath）」才归一化为 $/$$ 交给 KaTeX；否则原样输出，
-    // 交由 CommonMark 转义渲染为字面 ( ) [ ]。数学也可直接用 $ / $$（GitHub 同款语义）。
+    // LaTeX 定界符 \(...\) / \[...\]：行内宽松、块级保守（判定差异见 looksLikeInlineLatexMath
+    // 上方注释）。块级 v1.2.0 曾无条件支持，v1.2.2 因与 CommonMark 转义冲突——文献引用
+    // \[J/OL\] 被误判为公式——而收紧。数学也可直接用 $ / $$（GitHub 同款语义）。
     else if (!inBacktick && content[i] === '\\' && content[i + 1] === '(') {
       // 行内 LaTeX：\( ... \) — 仅限单行，遇换行未闭合即回退字面量（与行内 $...$ 一致）。
       const start = i;
@@ -373,10 +447,10 @@ function guardMathBlocks(content) {
         }
         j++;
       }
-      if (inner !== null && looksLikeLatexMath(inner)) {
+      if (inner !== null && looksLikeInlineLatexMath(inner)) {
         const idx = placeholders.length;
         placeholders.push({ text: '$' + inner + '$', display: false });
-        result += '<!--MATHBLOCK_' + idx + '-->';
+        result += inlineMathPlaceholder(idx);
         i = j;
       } else {
         result += '\\(';
@@ -450,10 +524,18 @@ function guardMathBlocks(content) {
       i += 1;
       let foundEnd = false;
       while (i < len) {
-        // 遇到 HTML 标签开头时立即中断：避免 $...$ 跨 <td></td> 等原始 HTML 标签配对，
-        // 把 table 单元格之间的 $ 破坏成字面量（ KaTeX 在 DOM 阶段仍会分别渲染单元格内公式）。
-        if (content[i] === '<' && i + 1 < len && (content[i + 1] === '/' || /[a-zA-Z]/.test(content[i + 1]))) {
-          break;
+        // 遇到「真正的 HTML 标签」时立即中断：避免 $...$ 跨 <td></td> 等原始 HTML 标签配对，
+        // 把 table 单元格之间的 $ 破坏成字面量（KaTeX 在 DOM 阶段仍会分别渲染单元格内公式）。
+        // 不能只判断 `<` + 字母/斜杠：数学比较 `k<j`、`a<b` 会被误判为标签开头而提前 break，
+        // 导致 $ 不配对、下标被 Markdown 解析成强调（2026-11-19 用户复现 \sum_{k<j} 公式失效）。
+        // 标签名含 `:`（Office 命名空间 <o:p>/<w:t>、<svg:path>）；漏掉会让公式吞标签、
+        // 转义成可见字面量。前瞻窗口限定 512 字符：`[^>]*` 在无 `>` 时会扫到文末并回溯，
+        // 未闭合 `$` + 大量 `a<b` 时退化为 O(n²)（160KB 实测 7s）。真实标签很少超此长度。
+        if (content[i] === '<') {
+          const tagEnd = Math.min(len, i + 512);
+          if (/^<\/?[A-Za-z][A-Za-z0-9:-]*(?:\s[^>]*)?\/?>/.test(content.slice(i, tagEnd))) {
+            break;
+          }
         }
         if (content[i] === '$') {
           const inner = content.substring(start + 1, i);
@@ -475,7 +557,7 @@ function guardMathBlocks(content) {
             const mathBlock = content.substring(start, i);
             const idx = placeholders.length;
             placeholders.push({ text: mathBlock, display: false });
-            result += '<!--MATHBLOCK_' + idx + '-->';
+            result += inlineMathPlaceholder(idx);
             foundEnd = true;
             break;
           }
@@ -740,10 +822,21 @@ function convertAlerts(content) {
   const alertBlocks = [];
   let i = 0;
   let inCodeBlock = false;
+  let fenceCh = '';
   while (i < lines.length) {
     const line = lines[i];
-    if (line.trim().startsWith('```')) {
-      inCodeBlock = !inCodeBlock;
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
+      // 围栏字符感知（同 extractFootnotes）：``` 块只能被 ``` 关、~~~ 块只能被 ~~~ 关，
+      // 否则代码块内容里的另一种围栏字面量会把状态翻转错（如 markdown 示例代码块）。
+      // 同时支持 ~~~ 波浪线围栏：原先只认 ```，~~~ 代码块内的 > [!NOTE] 字面量会被误转成提示块。
+      if (!inCodeBlock) {
+        inCodeBlock = true;
+        fenceCh = trimmed[0];
+      } else if (trimmed.startsWith(fenceCh)) {
+        inCodeBlock = false;
+        fenceCh = '';
+      }
       result.push(line);
       i++;
       continue;
@@ -775,9 +868,17 @@ function convertAlerts(content) {
       // 将 END 标记附着到最后一行内容末尾，避免增加额外行
       if (contentLines.length > 0) {
         contentLines[contentLines.length - 1] += '<!--ALERTBLOCK_' + idx + '_END-->';
+        result.push('<!--ALERTBLOCK_' + idx + '-->');
+        result.push(contentLines.join('\n'));
+      } else {
+        // 空提示块（`> [!TYPE]` 后面没有内容行）：两端标记必须**成对**输出。
+        // restoreAlerts 要求 startPos/endPos 同时命中，缺 END 会把整块丢弃 —— 预览里只写
+        // 一行的 `> [!NOTE]` 会凭空消失；WYSIWYG 编辑态「上段只有标记行」（光标停在紧跟
+        // 标记行的第一行正文上）同样因此渲染不出标题行（用户 2026-10-25 截图：编辑态
+        // 提示块没有「Note」标题、与渲染态结构不一致）。
+        result.push('<!--ALERTBLOCK_' + idx + '-->');
+        result.push('<!--ALERTBLOCK_' + idx + '_END-->');
       }
-      result.push('<!--ALERTBLOCK_' + idx + '-->');
-      result.push(contentLines.join('\n'));
     } else {
       result.push(line);
       i++;
@@ -808,12 +909,40 @@ function restoreAlerts(html, alertBlocks) {
 
 // Convert definition lists
 // 为 <dl>/<dt>/<dd> 添加 data-source-line，确保滚动同步能映射到这些元素
+// 注意：本函数在 remark 解析【之前】对源文本做行级改写，必须有围栏状态跟踪——
+// 否则代码块内以 ": " 开头的行（bash 的 : "${VAR:?msg}" 参数展开等）会被误改写成
+// <dl> 字面文本，顶格合法围栏的内容被毁（代码块里出现转义的 <dl><dt> 标记），
+// 围栏行写歪（行首 >3 空格/不可见空白）时更会把内容炸成真正的定义列表结构。
+// 围栏判定按 trim：行首缩进超过 3 空格（CommonMark 中已是缩进代码块）或夹带
+// 不间断空格时围栏本会失效，这里仍视其为围栏边界，宁可漏改写也不误改写。
 function convertDefLists(content) {
   const lines = content.split('\n');
   const result = [];
   let i = 0;
+  let inCodeBlock = false;
+  let fenceCh = '';
   while (i < lines.length) {
     const line = lines[i];
+    const t = line.trim();
+    if (t.startsWith('```') || t.startsWith('~~~')) {
+      // 围栏字符感知（同 extractFootnotes）：``` 块只能被 ``` 关、~~~ 只能被 ~~~ 关，
+      // 防止代码块内的另一种围栏字面量把状态翻转错。
+      if (!inCodeBlock) {
+        inCodeBlock = true;
+        fenceCh = t[0];
+      } else if (t.startsWith(fenceCh)) {
+        inCodeBlock = false;
+        fenceCh = '';
+      }
+      result.push(line);
+      i++;
+      continue;
+    }
+    if (inCodeBlock) {
+      result.push(line);
+      i++;
+      continue;
+    }
     const trimmed = line.trim();
     // Check if next line starts with ": " (definition)
     if (i + 1 < lines.length) {
@@ -1014,7 +1143,30 @@ function gfmTableToHtml(tableLines) {
 }
 
 function renderCellContent(text) {
-  let result = escapeHTML(text);
+  // guardMathBlocks 的数学占位符是受控内联 HTML，不是用户文本：行内 $...$ 发射
+  // <span><!--MATHBLOCK_N--></span>；div 形态 <div class="math-placeholder" ...></div>
+  // 今日也会出现在单行单元格——$$ 分支有 isAtBlockStart 校验，但 \[...\] 分支无块级
+  // 起点校验、行中即发射（评审实证），故 div 摘取是活代码而非防御分支。
+  // escapeHTML 会把占位符整体转义成 &lt;span&gt;&lt;!--MATHBLOCK_N--&gt;...，
+  // restoreMathBlocks 按原始标记匹配不到 → 容器内表格（本函数为 HTML 直转路径，单元格
+  // 不走 remark 行内解析）的公式位置残留占位符字面文本（用户 MOT 笔记实测：引用块内
+  // 表格 $...$ 不渲染）。
+  // 处理：先摘出占位符换成 NUL 哨兵（escapeHTML 与粗体/斜体/链接/行内代码改写都不碰
+  // \x00），所有改写完成后**最后**放回原始形态——这是排序的实际不变量：即使哨兵被卷进
+  // 行内代码捕获（转义反引号场景），末趟替换也能找回。restore 阶段统一还原，下游
+  // KaTeX 与段落路径同口径。
+  // 已知口径（与段落路径一致）：用户键入的标记串（如字面 <span><!--MATHBLOCK_0--></span>）
+  // 会被当作受控占位符放行不转义——惰性 HTML，无新增注入面。
+  const mathTokens = [];
+  const work = text.replace(
+    /<span><!--MATHBLOCK_\d+--><\/span>|<div class="math-placeholder" data-math-idx="\d+" data-source-line="\d+"><\/div>/g,
+    (m) => {
+      mathTokens.push(m);
+      return '\x00MATH' + (mathTokens.length - 1) + '\x00';
+    }
+  );
+
+  let result = escapeHTML(work);
 
   const codeSpans = [];
   result = result.replace(/`(.+?)`/g, (m, code) => {
@@ -1034,10 +1186,135 @@ function renderCellContent(text) {
     .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2">$1</a>');
 
   result = result.replace(/%%CODE(\d+)%%/g, (m, idx) => {
-    return '<code>' + codeSpans[parseInt(idx)] + '</code>';
+    const code = codeSpans[parseInt(idx)];
+    // 哨兵形状的用户文本（无对应真实代码跨度）原样放行，不产出 undefined
+    return code === undefined ? m : '<code>' + code + '</code>';
   });
 
+  // 放回数学占位符原始形态（最后执行，见函数头注释的不变量说明）。
+  // 索引越界的哨兵形状用户文本原样放行，不产出 undefined；索引恰好命中真实占位符的
+  // 错位替换属哨兵方案固有碰撞（同 %%CODE 类），触发需用户文本含字面 NUL 字节，概率趋零。
+  result = result.replace(/\x00MATH(\d+)\x00/g, (m, i) => mathTokens[parseInt(i)] ?? m);
+
   return result;
+}
+
+// ============================================================
+// 宽松删除线预处理（2026-11-17 用户确认「预览放宽」方案）
+//
+// GitHub GFM 对删除线闭合 ~~ 有 flanking 要求：闭合侧左侧是空白，或左侧是标点
+// 且右侧不是空白/标点时，remark-gfm 拒绝配对、原样显示 ~~（如「~~测试，~~你好」
+// 「~~测试 ~~你好」「测试~~，~~你好」）。用户要求应用内预览放宽：恰好 2 波浪
+// 左右配对成功、内容非空即改写成 <del> 原生 HTML，预览/导出统一渲染。
+//
+// 口径：
+// - 围栏跟踪（trim 判定 + 字符感知，同 convertDefLists）：代码块内一字不动。
+// - 行内代码 span（反引号 run 配对）内的波浪不动。
+// - 配对 = 同一行内两个「恰好 2 个波浪」的 run（run 是连续波浪的极大匹配；
+//   3+ 波浪是围栏语义/字面量绝不参与，与 remark-gfm singleTilde:false 口径一致）。
+// - 两侧 flanking 全部通过（remark 本来就会渲染）→ 不动，保持 remark 原生路径。
+// - 任一侧 flanking 失败 → 整对改写为 <del>内容</del>（行内 HTML 原样放行，
+//   内容仍走 remark 行内解析，粗体/链接等照常生效）。
+// - 单行处理：跨行配对不受影响，仍按 GitHub 行为。
+// ============================================================
+function _strikeIsWS(ch) { return ch === undefined || /\s/.test(ch); }
+function _strikeIsPunct(ch) {
+  // CommonMark 口径：Unicode P（标点）+ S（符号）类都算「标点」，覆盖全角标点
+  return ch !== undefined && /[\p{P}\p{S}]/u.test(ch);
+}
+function relaxStrikeLine(line) {
+  // 先定位行内代码 span（反引号 run 等长配对），span 内的波浪不参与
+  const codeSpans = [];
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '`') {
+      let n = 0;
+      while (i + n < line.length && line[i + n] === '`') n++;
+      let j = i + n, close = -1;
+      while (j < line.length) {
+        if (line[j] === '`') {
+          let m = 0;
+          while (j + m < line.length && line[j + m] === '`') m++;
+          if (m === n) { close = j; j += m; break; }
+          j += m;
+        } else j++;
+      }
+      codeSpans.push([i, close === -1 ? line.length : close + n]);
+      i = close === -1 ? line.length : close + n;
+    } else i++;
+  }
+  const inCode = (pos) => {
+    for (const [s, e] of codeSpans) if (pos >= s && pos < e) return true;
+    return false;
+  };
+
+  // 收集所有「恰好 2 波浪」run 的起点（极大匹配，行内代码内跳过）
+  const runs = [];
+  i = 0;
+  while (i < line.length) {
+    if (line[i] === '~' && !inCode(i)) {
+      let n = 0;
+      while (i + n < line.length && line[i + n] === '~') n++;
+      if (n === 2) runs.push(i);
+      i += n;
+    } else i++;
+  }
+  if (runs.length < 2) return line;
+
+  // 左到右配对，flanking 失败的对改写成 <del>
+  let result = '';
+  let copied = 0;
+  let k = 0;
+  while (k + 1 < runs.length) {
+    const openS = runs[k];
+    const closeS = runs[k + 1];
+    const inner = line.slice(openS + 2, closeS);
+    if (inner.length > 0) {
+      const beforeOpen = openS > 0 ? line[openS - 1] : undefined;
+      const afterOpen = line[openS + 2];
+      const beforeClose = inner[inner.length - 1];
+      const afterClose = closeS + 2 < line.length ? line[closeS + 2] : undefined;
+      // opener left-flanking：后非空白，且（后非标点 或 前是空白/标点/行首）
+      const openLF = !_strikeIsWS(afterOpen) &&
+        (!_strikeIsPunct(afterOpen) || _strikeIsWS(beforeOpen) || _strikeIsPunct(beforeOpen));
+      // closer right-flanking：前非空白，且（前非标点 或 后是空白/标点/行尾）
+      const closeRF = !_strikeIsWS(beforeClose) &&
+        (!_strikeIsPunct(beforeClose) || _strikeIsWS(afterClose) || _strikeIsPunct(afterClose));
+      if (!openLF || !closeRF) {
+        result += line.slice(copied, openS) + '<del>' + inner + '</del>';
+        copied = closeS + 2;
+        k += 2;
+        continue;
+      }
+    }
+    k += 1; // 这一对留给 remark 原生处理（或无法配对），继续尝试后续对
+  }
+  if (copied === 0) return line;
+  result += line.slice(copied);
+  return result;
+}
+function relaxStrikethrough(content) {
+  if (!content || content.indexOf('~~') === -1) return content;
+  const lines = content.split('\n');
+  let inCodeBlock = false;
+  let fenceCh = '';
+  const out = lines.map((line) => {
+    const t = line.trim();
+    if (t.startsWith('```') || t.startsWith('~~~')) {
+      // 围栏字符感知（同 convertDefLists）：``` 只能被 ``` 关、~~~ 只能被 ~~~ 关
+      if (!inCodeBlock) {
+        inCodeBlock = true;
+        fenceCh = t[0];
+      } else if (t.startsWith(fenceCh)) {
+        inCodeBlock = false;
+        fenceCh = '';
+      }
+      return line;
+    }
+    if (inCodeBlock) return line;
+    return relaxStrikeLine(line);
+  });
+  return out.join('\n');
 }
 
 // Extract abbreviations and hide from output
@@ -1045,8 +1322,26 @@ function extractAbbreviations(content) {
   const abbrs = [];
   const lines = content.split('\n');
   const result = [];
+  // 围栏状态跟踪：缩写定义行（*[ABBR]: def）只在围栏外提取。
+  // 无跟踪时代码块内的字面量会被偷走（行清空 + 注入 abbr-data），代码内容被毁。
+  // 围栏判定按 trim（同 convertDefLists）：歪围栏（行首 >3 空格/不可见空白）也视为边界。
+  let inCodeBlock = false;
+  let abbrFenceCh = '';
   for (const line of lines) {
-    if (line.startsWith('*[')) {
+    const t = line.trim();
+    if (t.startsWith('```') || t.startsWith('~~~')) {
+      // 围栏字符感知（同 convertDefLists）：``` 只能被 ``` 关、~~~ 只能被 ~~~ 关
+      if (!inCodeBlock) {
+        inCodeBlock = true;
+        abbrFenceCh = t[0];
+      } else if (t.startsWith(abbrFenceCh)) {
+        inCodeBlock = false;
+        abbrFenceCh = '';
+      }
+      result.push(line);
+      continue;
+    }
+    if (!inCodeBlock && line.startsWith('*[')) {
       const bracketEnd = line.indexOf(']: ');
       if (bracketEnd !== -1) {
         const term = line.substring(2, bracketEnd);
@@ -1093,7 +1388,13 @@ function restoreMathBlocks(html, placeholders) {
       const wrapped = '<span class="math-display" data-source-line="' + ph.line + '">' + escaped + '</span>';
       result = result.split(marker).join(wrapped);
     } else {
-      // 行内数学：占位符是 <!--MATHBLOCK_N-->，直接恢复
+      // 行内数学：占位符是 <!--MATHBLOCK_N-->（guardMathBlocks 发射时包在 <span> 内，见
+      // inlineMathPlaceholder 注释——span 只服务于 remark 解析阶段，防行首注释被解析为
+      // HTML 块吞掉整行内联语法），restore 时连同包裹 span 一并剥掉，最终输出与历史版本
+      // 逐字节一致（下游 KaTeX/大纲 slug/WYSIWYG 均不受影响）。先剥带 span 的完整形态，
+      // 再兜底替换裸标记（rehype-raw 重序列化等极端情况下 span 与注释可能分离）。
+      const wrappedMarker = '<span><!--MATHBLOCK_' + idx + '--></span>';
+      result = result.split(wrappedMarker).join(escaped);
       const marker = '<!--MATHBLOCK_' + idx + '-->';
       result = result.split(marker).join(escaped);
     }
@@ -1746,6 +2047,44 @@ function normalizeListIndentation(content, tabSize) {
   return { text: out.join('\n'), lineMap };
 }
 
+// unified processor 实例复用（2026-11-01 性能）：renderMarkdown 被 renderMarkdownBlocks
+// 逐块调用（N 块 = N 次），旧实现每次重建整条 remark→rehype→sanitize 管线（N 次插件注册）。
+// processor 无跨调用状态（processSync 幂等），按 softBreaks 键复用单例即可。
+let _unifiedProcCache = null;
+let _unifiedProcKey = '';
+function getUnifiedProcessor(softBreaks) {
+  const key = softBreaks ? 'soft' : 'hard';
+  if (_unifiedProcCache && _unifiedProcKey === key) return _unifiedProcCache;
+  const processor = unified()
+    .use(remarkParse)
+    .use(remarkGfm, { singleTilde: false })
+    .use(remarkSourceLine);
+  if (softBreaks) {
+    // 软换行开启：所有换行（单 \n 与硬换行）统一渲染为 <br>
+    processor.use(remarkBreaks);
+    processor.use(remarkSoftBreaks);
+  } else {
+    // 软换行关闭：仅硬换行（两空格 / 反斜杠）渲染为 <br>，单 \n 保持默认软换行（不生成 br）
+    processor.use(remarkHardBreaksOnly);
+  }
+  processor
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeRaw)
+    .use(rehypeCleanOfficeNamespaces);
+  // 若 rehype-sanitize 可用，用扩展 schema：保留 img 的 width/height/srcset（让「指定显示尺寸」生效），
+  // 并允许 file: scheme（demo.md 声明支持 file:// 写法）。缺失时跳过，由下方 sanitizeHTML 兜底净化。
+  if (rehypeSanitize && rehypeSanitize.defaultSchema) {
+    processor.use(rehypeSanitize, buildSanitizeSchema());
+  }
+  processor.use(rehypeHeadingIds);
+  processor.use(rehypeInlineBacktickMath);
+  processor.use(rehypeInlineDollarBacktickMath);
+  processor.use(rehypeStringify, { allowDangerousHtml: true });
+  _unifiedProcCache = processor;
+  _unifiedProcKey = key;
+  return processor;
+}
+
 function renderMarkdown(content, options) {
   const opts = options || {};
   const softBreaks = opts.softBreaks === true;
@@ -1800,35 +2139,23 @@ function renderMarkdown(content, options) {
   const wikiImgResult = guardWikilinkImages(processed);
   processed = wikiImgResult.content;
 
-  // 5. Unified pipeline
+  // 4.8 宽松删除线：把 remark-gfm flanking 规则拒绝的合法 2 波浪配对改写成 <del>
+  //（详见 relaxStrikethrough 注释；代码块/行内代码不动，跨行配对仍按 GitHub 行为）
+  processed = relaxStrikethrough(processed);
+
+  // 5. Unified pipeline（processor 复用单例，见 getUnifiedProcessor 注释）
   let html;
   try {
-    const processor = unified()
-      .use(remarkParse)
-      .use(remarkGfm, { singleTilde: false })
-      .use(remarkSourceLine);
-    if (softBreaks) {
-      // 软换行开启：所有换行（单 \n 与硬换行）统一渲染为 <br>
-      processor.use(remarkBreaks);
-      processor.use(remarkSoftBreaks);
-    } else {
-      // 软换行关闭：仅硬换行（两空格 / 反斜杠）渲染为 <br>，单 \n 保持默认软换行（不生成 br）
-      processor.use(remarkHardBreaksOnly);
+    // rehypeHeadingIds 的 slug 计算需要本次调用的 math 占位符原文（标题含行内公式时
+    // 占位注释的文本必须参与 slug，与大纲侧 id 对齐）。经模块级变量按次注入，
+    // 保存/恢复防嵌套渲染（如 md2 单元格重入 renderMarkdown）互相覆盖。
+    const prevMathPlaceholders = _currentMathPlaceholders;
+    _currentMathPlaceholders = placeholders;
+    try {
+      html = getUnifiedProcessor(softBreaks).processSync(processed).toString();
+    } finally {
+      _currentMathPlaceholders = prevMathPlaceholders;
     }
-    processor
-      .use(remarkRehype, { allowDangerousHtml: true })
-      .use(rehypeRaw)
-      .use(rehypeCleanOfficeNamespaces);
-    // 若 rehype-sanitize 可用，用扩展 schema：保留 img 的 width/height/srcset（让「指定显示尺寸」生效），
-    // 并允许 file: scheme（demo.md 声明支持 file:// 写法）。缺失时跳过，由下方 sanitizeHTML 兜底净化。
-    if (rehypeSanitize && rehypeSanitize.defaultSchema) {
-      processor.use(rehypeSanitize, buildSanitizeSchema());
-    }
-    processor.use(rehypeHeadingIds);
-    processor.use(rehypeInlineBacktickMath);
-    processor.use(rehypeInlineDollarBacktickMath);
-    processor.use(rehypeStringify, { allowDangerousHtml: true });
-    html = processor.processSync(processed).toString();
   } catch (e) {
     // Fallback: return raw content wrapped in <pre>
     console.error('Unified rendering error:', e);
@@ -1967,7 +2294,11 @@ function renderMarkdownBlocks(content, options) {
     return null;
   }
   const children = (tree && tree.children) || [];
-  const skipHtml = !!(options && options.maxBlocks && children.length > options.maxBlocks);
+  // skipped 判定：调用方显式 skipHtml（wysiwyg 增量刷新只切边界，2026-11-01 修复——
+  // 旧实现只看 maxBlocks，options.skipHtml 从未被消费，parseOnly 路径实际每次全量渲染）
+  // 或块数超 maxBlocks（大文档虚拟模式）。
+  const skipHtml = !!(options && (options.skipHtml ||
+    (options.maxBlocks && children.length > options.maxBlocks)));
   // 先只收块范围（不渲染 html）：公式行段合并之后 slice 才最终确定
   const blocks = [];
   for (const node of children) {
@@ -2061,34 +2392,45 @@ function renderMarkdownBlocks(content, options) {
       k--;
     }
   }
-  // 范围稳定后统一渲染（跳过空块）
+  // 范围稳定后统一渲染（跳过空块）。htmlCache（2026-11-01 性能）：块最终 HTML 缓存
+  //（wysiwyg 侧跨进入复用，键 = 块源文本 slice），命中跳过整条 renderMarkdown 管线
+  // 并给块打 finalHtml 标记（调用方据此跳过同步后处理）。
+  const htmlCache = (options && options.htmlCache instanceof Map) ? options.htmlCache : null;
   const out = [];
   for (const b of blocks) {
     const slice = lines.slice(b.start, b.end).join('\n');
     if (!slice.trim()) continue;
     let html = '';
     let renderFailed = false;
+    let fromCache = false;
     if (!b.skipped) {
-      try {
-        html = renderMarkdown(slice, options) || '';
-      } catch (e) {
-        console.error('renderMarkdownBlocks: 块渲染失败，该块保持源码态:', e);
-        html = '';
-        renderFailed = true;
-      }
-      // 渲染为空的「按设计不可见」块：链接引用定义 / 孤闭合标签行 → 输出零高度占位
-      // （遮罩盖行，与阅读模式可见性一致）。只在源文判定为纯此类行时替换，
-      // 渲染失败（同样为空）仍保持源码态可见。
-      if (html === '' && slice.trim() && !renderFailed &&
-          (isOnlyLinkRefDefs(slice) || isOnlyStrayClosingTags(slice))) {
-        html = '<div class="wysiwyg-block-hidden"></div>';
+      const cached = htmlCache ? htmlCache.get(slice) : undefined;
+      if (typeof cached === 'string' && cached) {
+        html = cached;
+        fromCache = true;
+      } else {
+        try {
+          html = renderMarkdown(slice, options) || '';
+        } catch (e) {
+          console.error('renderMarkdownBlocks: 块渲染失败，该块保持源码态:', e);
+          html = '';
+          renderFailed = true;
+        }
+        // 渲染为空的「按设计不可见」块：链接引用定义 / 孤闭合标签行 → 输出零高度占位
+        // （遮罩盖行，与阅读模式可见性一致）。只在源文判定为纯此类行时替换，
+        // 渲染失败（同样为空）仍保持源码态可见。
+        if (html === '' && slice.trim() && !renderFailed &&
+            (isOnlyLinkRefDefs(slice) || isOnlyStrayClosingTags(slice))) {
+          html = '<div class="wysiwyg-block-hidden"></div>';
+        }
       }
     }
     // listItem/listItemPos 是逐项列表块的标签（遮罩片段底距 / 活动块 edge-bottom 判定用），
     // 必须随块传出——此处重建对象时漏掉会让下游拿到 undefined（2026-10-21 单测实测）。
+    // finalHtml：html 来自最终缓存（同步后处理已含），调用方挂遮罩时据此跳过后处理。
     out.push(b.listItem
-      ? { start: b.start, end: b.end, html, skipped: b.skipped, listItem: true, listItemPos: b.listItemPos }
-      : { start: b.start, end: b.end, html, skipped: b.skipped });
+      ? { start: b.start, end: b.end, html, skipped: b.skipped, listItem: true, listItemPos: b.listItemPos, finalHtml: fromCache }
+      : { start: b.start, end: b.end, html, skipped: b.skipped, finalHtml: fromCache });
   }
   return out;
 }

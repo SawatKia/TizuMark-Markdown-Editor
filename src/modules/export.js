@@ -5,6 +5,50 @@
   'use strict';
   const { dialogSave } = TMConst;
 
+  // 网络资源超时：外链图 522 / 挂起时不能拖住整条导出链（_inlineImagesForExport 用
+  // Promise.allSettled 等最慢的一张，一挂就是「遮罩撤了、文件没写」）。
+  const REMOTE_IMAGE_TIMEOUT_MS = 8000;
+  const EXPORT_FRAME_TIMEOUT_MS = 200;
+  // HTML 转义（TOC 目录页 label 等纯文本插槽用；与 app 内其他内联转义同口径）
+  const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    Promise.resolve(promise).then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+  // Rust 的 fetch_image_as_base64 只返回纯 base64、不带 Content-Type；按 URL 扩展名猜会把
+  // picsum.photos/800/400 这类无扩展名的 JPEG 误标成 PNG。改按图片头 magic bytes 判定，
+  // 顺带把「后端返回了非图片内容（错误页/空串）」挡掉，避免把垃圾内联进文档。
+  const mimeFromBase64 = (b64) => {
+    try {
+      const head = atob(String(b64).slice(0, 24));
+      const c = (i) => head.charCodeAt(i);
+      if (c(0) === 0xff && c(1) === 0xd8 && c(2) === 0xff) return 'image/jpeg';
+      if (head.slice(0, 3) === 'GIF') return 'image/gif';
+      if (head.slice(0, 2) === 'BM') return 'image/bmp';
+      if (c(0) === 0x89 && head.slice(1, 4) === 'PNG') return 'image/png';
+      if (head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP') return 'image/webp';
+      if (/^\s*(<svg|<\?xml)/i.test(head)) return 'image/svg+xml';
+    } catch (_e) { /* 非法 base64 / 非图片内容 */ }
+    return null;
+  };
+  // 可选步骤隔离：图片内联、DOM 预处理、样式采集这类「增强」任一失败/挂起，都只跳过自己，
+  // 绝不让整份文档导不出来。带独立超时，防止某个 await 永不 settle 把导出拖死。
+  const OPTIONAL_STEP_TIMEOUT_MS = 15000;
+  // Word 图片宽度上限（CSS px）：小图按原显示尺寸，大图等比缩到此值。
+  // 页面可用宽度更小时由 _docxPageConfig() 取较小值传给 docx-builder 做最终钳位。
+  const WORD_IMG_MAX_PX = 500;
+  const safeStep = async (label, fn, ms) => {
+    try {
+      return await withTimeout(Promise.resolve().then(fn), ms || OPTIONAL_STEP_TIMEOUT_MS);
+    } catch (e) {
+      console.warn(`[export] 可选步骤「${label}」失败或超时，已跳过：`, e && e.message ? e.message : e);
+      return null;
+    }
+  };
+
   const mixin = {
       // 导出时把预览里的图片全部内联为 base64 data URI，使导出文档自包含、不受运行时
       // blob: 回收 / 源解析影响（同源 srcdoc 打印帧在 PDF 导出、外部打开在 HTML 导出都适用）。
@@ -56,16 +100,16 @@
                 }
               }
             } else if (src.startsWith('http://') || src.startsWith('https://')) {
-              // 网络图片：下载内联为 base64，保证导出的 HTML 离线（换目录/断网）也能显示。
-              // 走浏览器 fetch（blob.type 携带真实 mime，避免按扩展名猜错）；
-              // 下载失败（离线/超时）时保留原 URL，至少联网打开仍可见。
+              // 跨域外链图**只**走 Rust 后端 reqwest（lib.rs:fetch_image_as_base64）。
+              // 浏览器 fetch 必然被 "No 'Access-Control-Allow-Origin'" 挡下，除了在控制台
+              // 刷一条红字、再等一次网络超时，没有任何收益 —— 用户会误读成「导出报错了」。
+              // 后端也拿不到（图床 522 / 离线 / 运行时缺失）就保留原 URL，一张图不拖住整份文档。
+              const timeoutMs = this._exportFetchTimeoutMs || REMOTE_IMAGE_TIMEOUT_MS;
               try {
-                const resp = await fetch(src);
-                if (resp.ok) {
-                  const blob = await resp.blob();
-                  dataUri = await blobToDataUri(blob);
-                }
-              } catch (_e) { /* 离线或网络异常：保留原 src */ }
+                const b64 = await withTimeout(TauriApi.fetchImageAsBase64({ url: src }), timeoutMs);
+                const mime = b64 ? mimeFromBase64(b64) : null;
+                if (mime) dataUri = `data:${mime};base64,${b64}`;
+              } catch (_e) { /* 后端不可用/超时/非图片：保留原 src */ }
             } else if (src.startsWith('file://')) {
               // file:// 走 Rust 读磁盘（绕过 CSP，与 processImages 一致）
               const url = src.replace(/^file:\/\//, '');
@@ -88,7 +132,10 @@
             console.warn('[export] 图片内联失败，保留原 src:', src, e);
           }
         });
-        await Promise.allSettled(imgPromises);
+        // 整体上限：某一张图永久挂起（IPC 不回、FileReader 不回调）时，allSettled 会一直等。
+        // 超时直接放行，已完成的图片仍留在 clone 上，由调用方继续导出整份文档。
+        await withTimeout(Promise.allSettled(imgPromises),
+          this._exportInlineTimeoutMs || REMOTE_IMAGE_TIMEOUT_MS).catch(() => {});
       },
       // PDF 导出需要完整 styles.css。优先运行时 fetch（原始文本保真），失败则回退读取
       // 已加载样式表的 CSSOM（自包含、不依赖网络/打包路径），彻底杜绝
@@ -304,6 +351,20 @@
         clone.querySelectorAll('.katex-mathml').forEach((el) => el.remove());
         return clone;
       },
+      // 导出遮罩属于 UI、不属于导出物：_enterLightExport() 会把 html 的 data-theme 临时
+      // 切成 light（导出物一律亮色）。若遮罩只继承 html 变量，暗色主题下导出会中途闪成亮色、
+      // 退出时再闪回去。CSS 的 [data-theme] / [data-color-scheme] 规则不限定元素，
+      // 把「软件当前主题」固化到遮罩自身，即可在遮罩作用域内解析出对应配色变量，
+      // 后续 html 切亮/还原都不影响它。并发导出时优先取亮色上下文保存的快照。
+      _applyExportOverlayTheme(overlay) {
+        const root = document.documentElement;
+        const snap = this._lightExportSnapshot;
+        const theme = (snap && snap.theme) || root.getAttribute('data-theme')
+          || (this.isDark ? 'dark' : 'light');
+        overlay.setAttribute('data-theme', theme);
+        overlay.setAttribute('data-color-scheme',
+          root.getAttribute('data-color-scheme') || 'default');
+      },
       // 导出遮罩：长图 / HTML / PDF 三条链路共用。三处都自己拼 overlay 会各写一套 z-index
       // 与样式；统一在这里，且由调用方 finally 保证移除（导出失败/取消同样收干净）。
       _showExportOverlay(text) {
@@ -314,14 +375,15 @@
         overlay.innerHTML = '<div class="tm-export-spinner"></div><div class="tm-export-text"></div>';
         overlay.querySelector('.tm-export-text').textContent = text || '';
         overlay.style.cssText = 'position:fixed;inset:0;z-index:10001;display:flex;flex-direction:column;'
-          + 'align-items:center;justify-content:center;background:rgba(0,0,0,0.32);cursor:progress;';
+          + 'align-items:center;justify-content:center;background:var(--bg-primary);cursor:progress;';
+        this._applyExportOverlayTheme(overlay);
         if (!document.getElementById('tm-export-overlay-style')) {
           const s = document.createElement('style');
           s.id = 'tm-export-overlay-style';
-          s.textContent = '.tm-export-spinner{width:34px;height:34px;border:3px solid rgba(255,255,255,0.28);'
-            + 'border-top-color:#fff;border-radius:50%;animation:tm-export-spin .7s linear infinite;margin-bottom:12px;}'
+          s.textContent = '.tm-export-spinner{width:34px;height:34px;border:3px solid var(--border-color);'
+            + 'border-top-color:var(--accent-color);border-radius:50%;animation:tm-export-spin .7s linear infinite;margin-bottom:12px;}'
             + '@keyframes tm-export-spin{to{transform:rotate(360deg)}}'
-            + '.tm-export-text{color:#fff;font-size:14px;letter-spacing:.4px;}';
+            + '.tm-export-text{color:var(--text-primary);font-size:14px;letter-spacing:.4px;}';
           document.head.appendChild(s);
         }
         document.body.appendChild(overlay);
@@ -332,6 +394,128 @@
       _hideExportOverlay() {
         const old = document.getElementById('tm-export-overlay');
         if (old && old.parentNode) old.parentNode.removeChild(old);
+      },
+      // ---------- 导出公共：亮色导出上下文（2026-11-09 定稿） ----------
+      //
+      // 口径：无论应用当前是明亮还是暗黑，导出物（HTML/长图/DOCX/PDF）内容一律按亮色主题
+      // 渲染。实现为「成对调用 + 引用计数」：各导出在选完保存路径后调 _enterLightExport()、
+      // 在自身 finally 末尾调 _leaveLightExport()——**不得**再包一层 try/finally：
+      // test/export-parity / export-expand-all 对各导出函数体有字符窗口断言，新增 finally
+      // 会挤爆窗口（2026-11-09 排查结论）。引用计数同时解决并发导出的状态撕裂
+      // （A 存快照→切亮→B 存快照→切亮→A 恢复→B 恢复，若无计数用户主题会被 B 的恢复写坏）。
+      //
+      // 快照三件套：data-theme 属性、html 内联 color-scheme（theme.js 写的，内联优先级高于
+      // CSS，只切 data-theme 时 color-scheme:dark 仍让 Chromium 用暗色 UA 画布——PDF 黑边
+      // #121212 的根因之一）、hljs 亮/暗主题 link href。另注入临时样式禁用全局 transition
+      // （body 有 background-color .3s，切亮色后立刻读 computed/截图会取到渐变中间灰）。
+      async _waitForStylesheet(link, timeout = 1500) {
+        if (!link) return;
+        await new Promise((res) => {
+          let done = false;
+          const fin = () => { if (!done) { done = true; res(); } };
+          link.addEventListener('load', fin, { once: true });
+          link.addEventListener('error', fin, { once: true });
+          setTimeout(fin, timeout);
+        });
+      },
+      async _enterLightExport() {
+        this._lightExportDepth = (this._lightExportDepth || 0) + 1;
+        if (this._lightExportDepth > 1) return; // 已有并发导出把文档切到亮色，直接复用
+        const root = document.documentElement;
+        const hljsLink = document.getElementById('highlight-theme');
+        this._lightExportSnapshot = {
+          theme: root.getAttribute('data-theme'),
+          colorScheme: root.style.getPropertyValue('color-scheme') || null,
+          hljsHref: hljsLink ? hljsLink.getAttribute('href') : null,
+        };
+        root.setAttribute('data-theme', 'light');
+        try { root.style.colorScheme = 'light'; } catch (_e) { /* 极旧内核无此属性，忽略 */ }
+        // 禁用过渡：见上「快照三件套」注释——切亮色必须即刻生效，不能让导出快照到渐变中间态
+        const st = document.createElement('style');
+        st.id = 'tm-export-light-transition-off';
+        st.textContent = 'html, html * { transition: none !important; }';
+        document.head.appendChild(st);
+        this._lightExportTransitionStyle = st;
+        // 暗色高亮主题换亮色 github（测试 harness 无此 link，判空兜底）
+        if (hljsLink && /dark/i.test(this._lightExportSnapshot.hljsHref || '')) {
+          hljsLink.href = 'lib/highlight.js/github.min.css';
+          await this._waitForStylesheet(hljsLink);
+        }
+      },
+      _leaveLightExport() {
+        const depth = (this._lightExportDepth || 0) - 1;
+        this._lightExportDepth = Math.max(depth, 0);
+        if (depth > 0) return; // 还有并发导出依赖亮色上下文，先不还原
+        const snap = this._lightExportSnapshot;
+        this._lightExportSnapshot = null;
+        if (!snap) return;
+        const root = document.documentElement;
+        if (snap.theme !== null && snap.theme !== undefined) root.setAttribute('data-theme', snap.theme);
+        else root.removeAttribute('data-theme');
+        if (snap.colorScheme !== null) root.style.colorScheme = snap.colorScheme;
+        else { try { root.style.removeProperty('color-scheme'); } catch (_e) {} }
+        if (this._lightExportTransitionStyle && this._lightExportTransitionStyle.parentNode) {
+          this._lightExportTransitionStyle.parentNode.removeChild(this._lightExportTransitionStyle);
+        }
+        this._lightExportTransitionStyle = null;
+        const hljsLink = document.getElementById('highlight-theme');
+        if (hljsLink && snap.hljsHref) hljsLink.href = snap.hljsHref;
+        // 导出期间 mermaid 被按亮色/loose 重新 initialize 过（重绘图表），必须还原预览配置，
+        // 否则暗色模式下导出完一次，预览里后续新增的图表全变亮色（theme/安全等级同时漂移）。
+        if (this._lightMermaidTouched) {
+          this._lightMermaidTouched = false;
+          this._restoreMermaidPreviewConfig();
+        }
+      },
+      // 还原 mermaid 预览配置：与 theme.js:155-164 同参（theme 按 DOM 实际值、strict、预览字体）。
+      _restoreMermaidPreviewConfig() {
+        if (typeof mermaid === 'undefined') return;
+        try {
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default',
+            securityLevel: 'strict',
+            fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif',
+          });
+        } catch (e) { console.error('[export] mermaid 预览配置还原失败:', e); }
+      },
+      // 图表亮色重绘（导出物一律亮色的最后一块拼图）：预览里的 mermaid SVG 颜色是按
+      // **当时主题**生成并内联在 SVG 上的，切 data-theme 救不了它——白纸/亮底文档里
+      // 嵌一张暗色图。这里把容器还原成 mermaid 源码后按 default（亮色）主题重渲染。
+      // 原 _preparePdfClone 内联实现抽出共用（HTML / 长图 / PDF 三条链路同口径）。
+      // securityLevel 保留 'loose'：导出要完整保真（mermaid-batch-rerender.test 的明确例外）。
+      async _rerenderMermaidLightInClone(clone, idPrefix, fontFamily) {
+        const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
+        if (typeof mermaid === 'undefined' || !mermaidContainers.length) return;
+        this._lightMermaidTouched = true;
+        mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', fontFamily: fontFamily || '-apple-system, sans-serif', themeVariables: { fontSize: '14px' } });
+        for (let i = 0; i < mermaidContainers.length; i++) {
+          const code = (mermaidContainers[i].getAttribute('data-code') || mermaidContainers[i].textContent || '').trim();
+          if (!code) continue;
+          try {
+            const result = await mermaid.render(idPrefix + i, (typeof PreviewPost !== 'undefined' && PreviewPost.autoStyleMermaid) ? PreviewPost.autoStyleMermaid(code, this.settings.mermaidAutoStyle !== false) : code);
+            const wrapper = document.createElement('div');
+            wrapper.className = 'mermaid-container';
+            wrapper.innerHTML = result.svg;
+            const svgEl = wrapper.querySelector('svg');
+            if (svgEl) {
+              svgEl.removeAttribute('style');
+              svgEl.removeAttribute('width');
+              svgEl.removeAttribute('height');
+              const vb = svgEl.getAttribute('viewBox');
+              if (vb) {
+                const parts = vb.split(/\s+/);
+                if (parts.length >= 4) {
+                  svgEl.setAttribute('width', parts[2]);
+                  svgEl.setAttribute('height', parts[3]);
+                }
+              }
+            }
+            mermaidContainers[i].replaceWith(wrapper);
+          } catch (e) {
+            console.error('Mermaid light render error for diagram', i, ':', e);
+          }
+        }
       },
       // 裁剪 canvas 四周空白/透明/背景色边距，仅保留有内容的区域。
       // backgroundColor 为 null 时只裁剪完全透明像素；传入 {r,g,b} 时按颜色裁剪（容差 15）。
@@ -647,8 +831,12 @@
         //    触发重排后才渲染），直接 html2canvas 会截到空容器导致图表缺失/报错。
         if (typeof mermaid !== 'undefined') {
           const ff = getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif';
+          // 主题读 DOM 的 data-theme（不再读 this.isDark）：亮色导出上下文会把 html 切成
+          // light，但 this.isDark 仍是进入前的快照——按它取主题会让暗黑模式的 Word 里
+          // 嵌暗色图表。上下文内 DOM 已是 light，这里自然得 'default'（亮色）。
           // mermaid.initialize 失败不致命：下方 mermaid.render 有独立 try/catch，且初始化异常不应阻断导出
-          try { mermaid.initialize({ startOnLoad: false, theme: this.isDark ? 'dark' : 'default', securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } }); } catch (e) { console.error('[export] mermaid.initialize 失败（不影响导出）:', e); }
+          this._lightMermaidTouched = true;
+          try { mermaid.initialize({ startOnLoad: false, theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default', securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } }); } catch (e) { console.error('[export] mermaid.initialize 失败（不影响导出）:', e); }
         }
         const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
         for (let mi = 0; mi < mermaidContainers.length; mi++) {
@@ -729,7 +917,7 @@
           img.className = 'tizu-mermaid-img';
           // 同时设置 HTML width/height 属性：小于 500 的小图保持原显示尺寸，大图限制 500，
           // 过高则按页面高度上限等比缩小，确保 Word 中完整显示、不跨页裁切。
-          this._applyWordImgSize(img, natW, natH, 500, cssW);
+          this._applyWordImgSize(img, natW, natH, WORD_IMG_MAX_PX, cssW);
           img.style.display = 'inline-block';
           container.innerHTML = '';
           container.style.textAlign = 'center';
@@ -765,7 +953,7 @@
           // 先清除原始 width/height 属性（如 width="1200"），再由 _applyWordImgSize 写入正确的等比尺寸。
           img.removeAttribute('width');
           img.removeAttribute('height');
-          this._applyWordImgSize(img, natW, natH, 500, dispW > 0 ? dispW : natW);
+          this._applyWordImgSize(img, natW, natH, WORD_IMG_MAX_PX, dispW > 0 ? dispW : natW);
           img.style.display = 'inline-block';
           img.style.maxWidth = '100%';
         }));
@@ -812,7 +1000,9 @@
       // 只为「独立文档没有应用外壳」这一事实补少量修正。
       // DOCX 不走本方法（exportWord → export-docx.js），导出逻辑与样式均不受影响。
       async exportHTML() {
+        if (!this.activeTab) return;
         let overlayOn = false;
+        let htmlExported = false;
         try {
           const path = await dialogSave({
             defaultPath: this.activeTab.filePath
@@ -826,7 +1016,9 @@
           this._showExportOverlay(this.t('exportingHTML'));
           // 让遮罩先上屏，再开始图片内联/样式序列化这类同步重活
           await new Promise(r => requestAnimationFrame(r));
-  
+          // 亮色导出上下文：无论当前主题，导出物一律亮色（见 _enterLightExport 注释）
+          await this._enterLightExport();
+
           const clone = this.preview.cloneNode(true);
           clone.style.position = '';
           clone.style.left = '';
@@ -835,14 +1027,19 @@
           clone.style.padding = '';
           clone.style.overflow = '';
           clone.style.height = '';
-  
+
           clone.querySelectorAll('.copy-btn').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           // 摘掉 KaTeX 的 MathML 副本（不依赖 clip-path 隐藏，详见 _stripKatexMathml）
           this._stripKatexMathml(clone);
-  
+
           await this._inlineImagesForExport(clone, this.activeTab.filePath);
+          // 图表亮色重绘：预览里的 mermaid SVG 颜色按当时主题内联，切主题救不了（见公共注释）
+          if (clone.querySelector('.mermaid-container')) {
+            await this._rerenderMermaidLightInClone(clone, 'html-mermaid-',
+              getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif');
+          }
   
           // 样式：CSSOM 直读（应用样式 + KaTeX + 当前高亮主题），字体 url 绝对化
           const appSheet = this._exportStyleFromLink((h) => /(^|\/)styles\.css(\?|$)/.test(h));
@@ -870,6 +1067,7 @@
           // （height:100vh + overflow:hidden + 禁用选中），在独立 HTML 里会把内容直接裁掉，
           // 且读者需要能选中/复制文本。除此之外不改任何阅读样式。
           const docFix = `
+    :root { color-scheme: light !important; }
     html, body { height: auto !important; overflow: visible !important; background: var(--preview-bg, #fff) !important; }
     body { -webkit-user-select: text !important; user-select: text !important; }
     .preview-content { overflow: visible !important; max-width: 860px; margin: 0 auto; }`;
@@ -901,10 +1099,16 @@
   
           await TauriApi.writeFile({ path, content: fullHTML });
           this.setStatus(`${this.t('exportedHTML')}: ${path}`);
+          htmlExported = true;
         } catch (error) {
           this.setStatus(`${this.t('exportFailed')}: ${error}`);
         } finally {
           if (overlayOn) this._hideExportOverlay();
+          // 2026-10-26 用户反馈：HTML 导出遮罩结束后没有任何成功提示，不知道完没完成。
+          // 与 DOCX 同口径（export.js「导出真正完成后再弹成功提示；先关遮罩，确保 toast
+          // 不被遮住」）——写入文件成功才弹，失败只走 setStatus 错误态。
+          if (htmlExported) this.showToast(this.t('exportSuccess'), 'success');
+          this._leaveLightExport();
         }
       },
       // docx 页面尺寸（twips，1/20 pt）：A4 / Letter，支持纵向/横向。
@@ -1037,7 +1241,40 @@
           pageWidth: pageSize.width, pageHeight: pageSize.height,
           marginTop: margins.top, marginBottom: margins.bottom,
           marginLeft: margins.left, marginRight: margins.right,
+          // 图片上限：既有 500px 口径与「页面可用宽度」取较小值（1px=15twips @96dpi），
+          // 交给 docx-builder 的 clampImageToPage 做最终钳位，防止可选步骤超时后超宽裁切。
+          maxImageWidthPx: Math.max(1, Math.min(WORD_IMG_MAX_PX,
+            Math.floor((pageSize.width - margins.left - margins.right) / 15))),
         };
+      },
+      // 写盘统一入口：Tauri 走 IPC；纯浏览器调试页（无 __TAURI__）降级为 Blob 下载。
+      // 不能因为「运行时缺失 / dialogSave 抛错」就让用户一个文件都拿不到。
+      async _writeExportBinary(path, bytes) {
+        const hasTauri = typeof window !== 'undefined' &&
+          !!(window.__TAURI__ && window.__TAURI__.core);
+        if (hasTauri) {
+          await TauriApi.writeBinaryFile({ path, contents: bytes });
+          return;
+        }
+        const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        const blob = new Blob([arr], {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+        if (typeof URL === 'undefined' || !URL.createObjectURL) {
+          throw new Error('浏览器下载不可用：URL.createObjectURL 缺失');
+        }
+        const url = URL.createObjectURL(blob);
+        try {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = String(path || 'export.docx').split(/[/\\]/).pop() || 'export.docx';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } finally {
+          // 立即回收会让部分内核取消下载，延后一拍；一次性定时器，不常驻。
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_e) {} }, 1000);
+        }
       },
       // 确保 lib/docx.min.js 已加载（定义 window.DocxLib）。
       // index.html 已常驻加载它，但用户若在改动 index.html 前就打开了 dev 页面且没刷新，
@@ -1087,6 +1324,7 @@
         }
       },
       async exportWord() {
+        if (!this.activeTab) return;
         // 主路径：docx 库主线程直构建真 OOXML（可编辑公式 + 二进制图片）；
         // html-docx（altChunk）仅在主路径失败时兜底。
   
@@ -1099,17 +1337,19 @@
         // 给用户一个明确的等待反馈；60s watchdog 兜底防止 overlay 永远不消失。
         const overlay = document.createElement('div');
         overlay.innerHTML = `<div class="pdf-loading-spinner"></div><div class="pdf-loading-text">${this.t('preparingWordExport')}</div>`;
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);font-family:-apple-system,sans-serif;';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg-primary);font-family:-apple-system,sans-serif;';
+        this._applyExportOverlayTheme(overlay);
         if (!document.getElementById('pdf-loading-style')) {
           const s = document.createElement('style');
           s.id = 'pdf-loading-style';
-          s.textContent = '.pdf-loading-spinner{width:36px;height:36px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:pdf-spin .7s linear infinite;margin-bottom:14px;}@keyframes pdf-spin{to{transform:rotate(360deg)}}.pdf-loading-text{color:#fff;font-size:15px;letter-spacing:.5px;}';
+          s.textContent = '.pdf-loading-spinner{width:36px;height:36px;border:3px solid var(--border-color);border-top-color:var(--accent-color);border-radius:50%;animation:pdf-spin .7s linear infinite;margin-bottom:14px;}@keyframes pdf-spin{to{transform:rotate(360deg)}}.pdf-loading-text{color:var(--text-primary);font-size:15px;letter-spacing:.5px;}';
           document.head.appendChild(s);
         }
         document.body.appendChild(overlay);
   
         let overlayDone = false;
         let exported = false;
+        let exportPath = null;   // 提到外层：catch 里要写诊断文件（真机拿不到 console）
         const hideOverlay = () => {
           if (overlayDone) return;
           overlayDone = true;
@@ -1119,18 +1359,36 @@
         let watchdog = null;
         try {
           // 先让 overlay 渲染出来，再执行可能较重的同步/阻塞操作。
-          await new Promise(r => requestAnimationFrame(r));
-  
-          const path = await dialogSave({
-            defaultPath: this.activeTab.filePath
-              ? this.activeTab.filePath.replace(/\.md$/, '.docx')
-              : 'export.docx',
-            filters: [{ name: this.t('wordDocFilter'), extensions: ['docx'] }]
-          });
+          // 裸 await rAF 在窗口挂起/不可见时会永不 resolve，整条导出链停在遮罩上，
+          // 且此时 watchdog 尚未启动 —— 既不报错也不出文件。超时后继续，正常环境 rAF 先到。
+          try {
+            await withTimeout(new Promise(r => requestAnimationFrame(r)),
+              this._exportFrameTimeoutMs || EXPORT_FRAME_TIMEOUT_MS);
+          } catch (_e) { /* 帧回调超时：照常继续 */ }
+
+          const defaultName = this.activeTab.filePath
+            ? this.activeTab.filePath.replace(/\.md$/, '.docx')
+            : 'export.docx';
+          let path = null;
+          try {
+            path = await dialogSave({
+              defaultPath: defaultName,
+              filters: [{ name: this.t('wordDocFilter'), extensions: ['docx'] }]
+            });
+          } catch (dlgErr) {
+            // 纯浏览器调试页没有 __TAURI__，dialogSave 必抛「Tauri 运行时不可用」。
+            // 不再因此把整次导出判死：切到浏览器下载（_writeExportBinary 自动识别）。
+            const noTauri = typeof window === 'undefined' ||
+              !(window.__TAURI__ && window.__TAURI__.core);
+            if (!noTauri) throw dlgErr;
+            console.warn('[export] 未检测到 Tauri 运行时，导出切换为浏览器下载：', dlgErr && dlgErr.message);
+            path = defaultName;
+          }
           if (!path) {
             hideOverlay();
             return;
           }
+          exportPath = path;
   
           // watchdog 只在「真正开始导出处理」之后才计时，不把用户选文件的时间算进去；
           // 超时放宽到 120s，避免公式/图表多、文档大时导出仍在进行却被误判卡死提前撤掉遮罩。
@@ -1138,7 +1396,13 @@
             this.setStatus(this.t('exportError'));
             hideOverlay();
           }, 120000);
-  
+
+          // 以下全是「可选增强」：任何一步报错/超时只跳过自己，整份文档照常导出。
+          // 亮色导出上下文：无论当前主题，Word 导出（图表重绘/代码高亮）一律亮色
+          await safeStep('亮色导出上下文', async () => {
+            await this._enterLightExport();
+          });
+
           const clone = this.preview.cloneNode(true);
           clone.style.position = '';
           clone.style.left = '';
@@ -1157,7 +1421,7 @@
           // 不再依赖 _prepareWordDOM 内 new Image() 异步重加载：该方式在 SVG（naturalWidth 为 0）、
           // 图片未成功内联、或加载超时时会读取失败 → natW=0 → 所有图片退化为 width=500
           // （小图被放大、超高图因不设 height 而跨页被裁）。
-          {
+          await safeStep('图片尺寸采集', () => {
             const srcImgs = Array.from(this.preview.querySelectorAll('img'));
             const dstImgs = Array.from(clone.querySelectorAll('img'));
             dstImgs.forEach((dimg, i) => {
@@ -1173,25 +1437,26 @@
               dimg.dataset.dispW = String(dw || (simg.naturalWidth || 0));
               dimg.dataset.dispH = String(dh || (simg.naturalHeight || 0));
             });
-          }
-  
-          await this._inlineImagesForExport(clone, this.activeTab.filePath);
+          });
+
+          // 图片拿不到/挂起是最常见的局部故障：超时后直接跳过，不为一张图拖住整份文档。
+          await safeStep('图片内联',
+            () => this._inlineImagesForExport(clone, this.activeTab.filePath),
+            this._exportInlineTimeoutMs || OPTIONAL_STEP_TIMEOUT_MS);
   
           // 把 Web 预览 DOM 预处理成 docx 兼容结构。
           // skipMathImage=true：保留 .katex（其 <math> 供 MathML→OMML 转可编辑公式），
           // 公式转 PNG 仅在 html-docx 回退路径需要（_fallbackWordHtmlExport 内补跑）。
-          await this._prepareWordDOM(clone, { skipMathImage: true });
+          await safeStep('DOM 预处理', () => this._prepareWordDOM(clone, { skipMathImage: true }));
   
           // 页面设置已在流程开始的弹框里选好（pageCfg），此处不再二次弹框打断导出。
   
           // 用 docx 库生成真 OOXML：DOM → 中间结构 → 主线程构建 Document → toBlob。
           // _buildDocxBuffer 内部保证 docx 库已加载（缺失时按需补加载），主路径失败才回退 altChunk。
-          const structure = (typeof window.domToDocxStructure === 'function')
-            ? window.domToDocxStructure(clone)
-            : null;
-          const mathConverted = (structure && Array.isArray(structure))
-            ? this._structureMathmlToOmml(structure)
-            : false;
+          const structure = await safeStep('DOM→docx 结构', () =>
+            (typeof window.domToDocxStructure === 'function') ? window.domToDocxStructure(clone) : null);
+          const mathConverted = await safeStep('公式转 OMML', () =>
+            (structure && Array.isArray(structure)) ? this._structureMathmlToOmml(structure) : false);
           if (structure && Array.isArray(structure) && structure.length > 0 && mathConverted) {
             const page = this._docxPageConfig(); // 固定 A4/纵向/标准边距
             const diag = {
@@ -1207,7 +1472,7 @@
               const arrayBufferDocx = await this._buildDocxBuffer(structure, page);
               clearTimeout(watchdog);
               const bufDocx = new Uint8Array(arrayBufferDocx);
-              await TauriApi.writeBinaryFile({ path, contents: bufDocx });
+              await this._writeExportBinary(path, bufDocx);
               this.setStatus(`${this.t('exportedWord')}: ${path}`);
               exported = true;
             } catch (docxErr) {
@@ -1245,13 +1510,61 @@
         } catch (error) {
           clearTimeout(watchdog);
           console.error('exportWord error:', error);
-          this.setStatus(`${this.t('exportFailed')}: ${error}`);
+          const msg = error && error.message ? error.message : String(error);
+          // 浏览器直接打开 dev-server 页面（无 Tauri 运行时）时 dialogSave 必然抛错，
+          // 这条最容易被误读成「导出功能坏了」，给一句能直接照做的提示。
+          if (/Tauri 运行时不可用/.test(msg)) {
+            this.setStatus('导出失败：请在 Tauri 应用窗口中使用（浏览器调试页无法保存文件）');
+          } else {
+            this.setStatus(`${this.t('exportFailed')}: ${msg}`);
+          }
+          // 落一份诊断文件：真机拿不到 console，下次反馈可直接看错误栈与图片源。
+          // 之前只有 docx 主路径失败才写诊断，外层 catch 是盲区，正是「报错却查不到」的原因。
+          if (exportPath) {
+            try {
+              let imgSrcs = '';
+              try {
+                imgSrcs = Array.from(this.preview.querySelectorAll('img'))
+                  .slice(0, 10)
+                  .map((im, i) => `  [${i}] ${String(im.getAttribute('src') || '').slice(0, 200)}`)
+                  .join('\n');
+              } catch (_e) { /* 预览已销毁 */ }
+              const diagPath = exportPath.replace(/\.docx$/i, '_diagnostic.txt');
+              const diagText = `TizuMark 导出诊断\n` +
+                `时间: ${new Date().toISOString()}\n` +
+                `Tauri 运行时: ${typeof window !== 'undefined' && !!window.__TAURI__}\n` +
+                `目标路径: ${exportPath}\n` +
+                `错误: ${msg}\n` +
+                `调用栈: ${error && error.stack ? error.stack : '(无)'}\n\n` +
+                `预览图片 src（最多 10 条）:\n${imgSrcs || '  (无)'}\n`;
+              await TauriApi.writeFile({ path: diagPath, content: diagText });
+              this.showToast('导出失败，已生成诊断文件：' + diagPath, 'warning');
+            } catch (_e) { /* 写诊断失败不阻塞错误上报 */ }
+          }
         } finally {
+          // 最终兜底：只要已拿到目标路径且尚未成功写出，就用最简 HTML 再试一次。
+          // 图片、公式、图表、样式、甚至整条主链路报错，都不该让用户一个文件都拿不到。
+          if (!exported && exportPath) {
+            try {
+              const minimal = document.createElement('div');
+              minimal.innerHTML = this.preview ? this.preview.innerHTML : '';
+              minimal.querySelectorAll('script,style,link').forEach((el) => el.remove());
+              const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' +
+                minimal.innerHTML + '</body></html>';
+              const buf = await this._convertHtmlToDocxBuffer(html);
+              await this._writeExportBinary(exportPath, new Uint8Array(buf));
+              exported = true;
+              this.setStatus(`${this.t('exportedWord')}: ${exportPath}（兼容模式）`);
+            } catch (e) {
+              console.error('[export] 最终兜底导出失败:', e);
+            }
+          }
           hideOverlay();
           // 导出真正完成后（写入文件成功）再弹成功提示；先关遮罩，确保 toast 不被遮住。
           if (exported) {
             this.showToast(this.t('exportSuccess'), 'success');
           }
+          this._leaveLightExport();
         }
       },
       // 回退路径：用 html-docx 把 HTML altChunk 写入 docx（兼容性较差，仅 docx 生成失败时兜底）。
@@ -1262,16 +1575,12 @@
         this._katexElsToLatexText(clone);
         const escapedTitle = this.activeTab.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         // 公式已降级为 LaTeX 源码文本，不再需要内联 KaTeX CSS（约 300KB，白白撑大 docx）。
+        // hljs 高亮 CSS：不再按 this.isDark 设门禁（暗黑模式导出也要亮色高亮），且改走
+        // CSSOM 采集——裸 fetch 失败是静默的（导出帧 token 全黑），采集器自带回退。
         let hljsCSS = '';
-        if (!this.isDark) {
-          try {
-            const themeLink = document.getElementById('highlight-theme');
-            if (themeLink) {
-              const resp = await fetch(themeLink.getAttribute('href'));
-              if (resp.ok) hljsCSS = await resp.text();
-            }
-          } catch (e) { /* 高亮主题 CSS 为可选样式，拉取失败不阻断导出 */ console.error('[export] 高亮主题 CSS 拉取失败:', e); }
-        }
+        try {
+          hljsCSS = this._exportStyleFromLink((h) => /highlight|hljs|github/.test(h)).css;
+        } catch (e) { /* 高亮主题 CSS 为可选样式，采集失败不阻断导出 */ console.error('[export] 高亮主题 CSS 采集失败:', e); }
         const wordOverride = `
         .alert { background: #f6f5f4; border-left-color: #d4d4d8; }
         .alert-note { background: #eef4ff; border-left-color: #3884ff; }
@@ -1295,7 +1604,7 @@
         try {
           const arrayBuffer = await this._convertHtmlToDocxBuffer(wordHTML);
           const buf = new Uint8Array(arrayBuffer);
-          await TauriApi.writeBinaryFile({ path, contents: buf });
+          await this._writeExportBinary(path, buf);
           this.setStatus(`${this.t('exportedWord')}: ${path}`);
           onDone(true);
         } catch (error) {
@@ -1322,6 +1631,7 @@
       //    的 <br> 这类未闭合标签会直接让整张图渲染失败）；
       //  · canvas 单边 ≤ 32767px、面积约 ≤ 268MP：超长文档按此自动降 scale（不裁内容）。
       async exportImage() {
+        if (!this.activeTab) return;
         const result = await dialogSave({
           defaultPath: `${this.activeTab.name.replace(/\.[^.]+$/, '')}.png`,
           filters: [{ name: 'PNG', extensions: ['png'] }]
@@ -1331,10 +1641,13 @@
         let overlayOn = false;
         let host = null;
         let expandStyle = null;
+        let imgExported = false;
         try {
           overlayOn = true;
           this._showExportOverlay(this.t('generatingImg'));
           await new Promise(r => requestAnimationFrame(r));
+          // 亮色导出上下文：无论当前主题，长图一律亮色（见 _enterLightExport 注释）
+          await this._enterLightExport();
 
           // ---- 1) 离屏宿主：在本文档内，样式与阅读模式同源，用于度量与图片内联 ----
           const source = this.preview.cloneNode(true);
@@ -1361,6 +1674,11 @@
           document.head.appendChild(expandStyle);
 
           await this._inlineImagesForExport(host, this.activeTab.filePath);
+          // 图表亮色重绘：预览里的 mermaid SVG 颜色按当时主题内联，切主题救不了（见公共注释）
+          if (host.querySelector('.mermaid-container')) {
+            await this._rerenderMermaidLightInClone(host, 'png-mermaid-',
+              getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif');
+          }
           await this._waitImagesReady(host);
           await new Promise(r => setTimeout(r, 60));
 
@@ -1386,8 +1704,17 @@
           const katexCSS = await this._inlineCssFonts(katexSheet.css, katexSheet.base);
 
           // ---- 3) 组装 SVG：样式塞进宿主内部一起序列化（XMLSerializer 会正确转义 CSS 里的 < &） ----
+          // ⚠️ _exportExpandRules 必须跟着进这份 style：SVG-as-image 是**独立渲染环境**，
+          // document.head 里的 expandStyle（度量阶段用的）序列化后不存在 —— 而采集进来的
+          // appCSS 是完整 styles.css，自带 .code-scroll{max-height:300px;overflow-y} 与
+          // pre 的滚动/裁切规则，不加展开规则等于「度量时展开、成图时又缩回去」：长图里
+          // 代码块再次只剩 300px + 滚动条（2026-10-26 用户截图复现）。scope 用 ''：host
+          // 序列化后就是 foreignObject 的根，全文档作用域恰好等于宿主内部作用域。
+          const expandCSSForSvg = this._exportExpandRules('');
           const styleEl = document.createElement('style');
-          styleEl.textContent = customFontCSS + appCSS + hljsCSS + katexCSS;
+          // 尾部追加 color-scheme:light：SVG 里 `:root` 命中 <svg> 根，独立渲染环境不带
+          // 主文档的内联 color-scheme，必须自带（否则暗色 UA 画布语义渗进 SVG 渲染）。
+          styleEl.textContent = customFontCSS + appCSS + hljsCSS + katexCSS + expandCSSForSvg + ':root { color-scheme: light !important; }';
           host.insertBefore(styleEl, host.firstChild);
           // 清掉离屏定位等宿主专用内联样式，只留排版必需的宽度/背景/取消内部滚动
           host.setAttribute('style', `width:${W}px;height:auto;overflow:visible;background:${bg};`);
@@ -1440,6 +1767,7 @@
           const bytes = new Uint8Array(binaryStr.length);
           for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
           await TauriApi.writeBinaryFile({ path: result, contents: Array.from(bytes) });
+          imgExported = true;
 
           this.setStatus(`${this.t('exportedImg')}: ${result}`);
         } catch (error) {
@@ -1449,26 +1777,108 @@
           if (expandStyle && expandStyle.parentNode) expandStyle.parentNode.removeChild(expandStyle);
           if (host && host.parentNode) host.parentNode.removeChild(host);
           if (overlayOn) this._hideExportOverlay();
+          // 2026-10-26 用户反馈：长图导出完成后没有任何成功提示。与 HTML/DOCX/PDF 同口径：
+          // 先关遮罩再弹 toast，且只在写盘成功后弹。
+          if (imgExported) this.showToast(this.t('exportSuccess'), 'success');
+          this._leaveLightExport();
         }
       },
-      // PDF 导出（2026-10-25 重做）。
+      // PrintToPdf 能力检测：ICoreWebView2_7::PrintToPdf 随 WebView2 运行时 101.x（2022-05）
+      // 发布，WebView2 的 UA Chrome/ 主版本即运行时内核版本（Chromium 101 = 接口齐备）。
+      // UA 解析不到（非 WebView2 环境 / 未来 UA 变化）按**支持**处理：走 PrintToPdf 主路径，
+      // 真失败再报错——宁可报错也不冒进回退（2026-10-26 用户反馈：PDF 被占用时弹系统打印
+      // 对话框体验割裂，回退只准给「确实没能力」的老运行时）。
+      _supportsPrintToPdf() {
+        try {
+          const m = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+          if (m) return parseInt(m[1], 10) >= 101;
+        } catch (_e) { /* fallthrough */ }
+        return true;
+      },
+      // PDF 导出（2026-10-25 重做；2026-10-26 二轮：白纸语义 + 成功 toast；三轮：按能力分流回退）。
       //
       // 旧路径：iframe.srcdoc + contentWindow.print() —— 会拉起 Chromium 打印预览，用户
       // 「另存为 PDF」走的是浏览器下载管线，窗口右上角会弹出 Edge 风格的下载气泡（用户反馈）；
       // 而且打印帧是另建的文档，appCSS / katex / hljs 全靠手工拼进去，拼漏一项就与阅读模式
       // 不一致（用户反馈的公式出现第二份纯文本、代码高亮丢失都出在这条路上）。
       //
-      // 新路径：先选保存路径 → 把预览搬进 body 直下的 #pdf-print-root、隐藏其余 UI →
+      // 现路径：先选保存路径 → 把预览搬进 body 直下的 #pdf-print-root、隐藏其余 UI →
       // 调 Rust 的 print_to_pdf（WebView2 PrintToPdf）直接写文件。全程无对话框、无下载气泡，
       // 样式就是当前文档那一套（同一个文档、同一份 styles.css），与阅读模式天然一致。
-      // 旧版 WebView2 运行时缺 PrintToPdf 时自动回退原来的系统打印路径。
+      // 2026-10-26 用户要求**彻底移除**系统打印回退（PrintToPdf 落盘失败——如目标 PDF 被
+      // 占用——时回退会突然弹出系统打印对话框，体验割裂）：失败就明确报错。
+      //
+      // ===== PDF 纸面目录页（TOC）纯函数三件套（设计文档 2026-11-17-pdf-outline-design.md）=====
+      // 两遍打印：第一遍 CDP outlineOnly 拿「标题→页码」数组 → 填进目录占位 → 第二遍落盘。
+      // 数据源 = 打印根 DOM 标题（审查修复轮的关键决定）：PDF 书签大纲同样派生自 DOM
+      // h1–h6，两者文档序天然一一对应——页码 zip 不需要文本/id 匹配，数学标题（KaTeX
+      // 双层 DOM 污染 textContent）不会产生 id 失配或死锚点。label 取标题 innerHTML：
+      // 公式/加粗在打印 DOM 里已是渲染态，目录观感与正文一致（无需再走 processMath）。
+      // PDF 书签文案仍是 KaTeX 双层 DOM 的杂乱文本（已知限制，书签跳转不受影响）。
+      _pdfTocEntries(printRoot, maxLevel) {
+        if (!printRoot) return [];
+        const out = [];
+        printRoot.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => {
+          const level = Number(h.tagName[1]);
+          if (level > maxLevel || !h.id) return;
+          // label 复用标题渲染态 HTML；内部 <a> unwrap（目录条目本身是 <a>，嵌套非法）
+          const clone = h.cloneNode(true);
+          clone.querySelectorAll('a').forEach((a) => {
+            const parent = a.parentNode;
+            while (a.firstChild) parent.insertBefore(a.firstChild, a);
+            a.remove();
+          });
+          out.push({ level, id: h.id, html: clone.innerHTML });
+        });
+        return out;
+      },
+      _buildPdfTocHtml(entries) {
+        const items = entries.map((e) =>
+          `<div class="pdf-toc-item pdf-toc-level-${e.level}">`
+          + `<a class="pdf-toc-link" href="#${e.id}">`
+          + `<span class="pdf-toc-label">${e.html}</span>`
+          + '<span class="pdf-toc-leader"></span>'
+          + `<span class="pdf-toc-num" data-toc-num="${e.id}">000</span>`
+          + '</a></div>'
+        ).join('');
+        return `<div class="pdf-toc-page"><div class="pdf-toc-title">${escapeHtml(this.t('pdfTocTitle'))}</div>${items}<div class="pdf-toc-end"></div></div>`;
+      },
+      _fillPdfTocPageNumbers(tocPageEl, printRoot, pages) {
+        // 打印根 h1–h6 文档序 zip 大纲页码数组（outlinePages pre-order = DOM 文档序）。
+        // 严格对齐守卫：大纲条目数 ≠ DOM 标题数（Chromium 跳过个别标题等结构异常）或
+        // 数组缺失（Rust 解析失败）→ 页码全部留空——部分错位比缺失更危险，宁缺勿串；
+        // 目录页保留（条目锚点仍可点击），与设计规格 §B.2 降级语义一致。
+        const blank = () => {
+          tocPageEl.querySelectorAll('[data-toc-num]').forEach((el) => { el.textContent = ''; });
+        };
+        if (!Array.isArray(pages)) return blank();
+        const headings = printRoot.querySelectorAll('h1, h2, h3, h4, h5, h6');
+        if (headings.length !== pages.length) return blank();
+        const nums = new Map();
+        headings.forEach((h, i) => {
+          if (h.id) nums.set(h.id, String(pages[i] + 1));
+        });
+        tocPageEl.querySelectorAll('[data-toc-num]').forEach((el) => {
+          el.textContent = nums.get(el.getAttribute('data-toc-num')) || '';
+        });
+      },
       async exportPDF() {
-        // Print tips + 醒目警示（"文件较大时生成 PDF 耗时较长..."）一起在确认框里展示
+        if (!this.activeTab) return;
+        // 能力分流（2026-10-26 用户四轮要求）：**弹确认框之前**先检测运行时是否支持
+        // PrintToPdf，按结果弹对应的弹框——
+        //   支持（主路径）：DOCX 同风格的柔和提示，大文件警示用琥珀色（soft），无红色警示块；
+        //   不支持（极旧 WebView2，将走系统打印回退）：才弹红色警示块，说明会弹出系统
+        //   打印对话框、需在其中选「另存为 PDF」。
+        const capable = this._supportsPrintToPdf();
+        // 排版与导出 DOCX 弹框完全一致：说明文字合并为一段（tip1 + 空格 + tip2）、
+        // 大文件警示在说明**之后**（warning 块位于 message 下方）、确认键文案「导出」。
         const proceed = await this.showConfirmDialog(
           this.t('exportPDF'),
-          this.t('printTip1') + '\n\n' + this.t('printTip2'),
+          this.t('pdfTip1') + ' ' + this.t('pdfTip2'),
           null,
-          this.t('pdfBigFileWarn'),
+          capable ? this.t('pdfBigFileWarn') : this.t('pdfPrintFallbackWarn'),
+          capable ? 'soft' : 'danger',
+          this.t('exportBtn'),
         );
         if (!proceed) return;
 
@@ -1488,9 +1898,51 @@
         let printRoot = null;
         let printStyle = null;
         let expandStyle = null;
+        let savedTheme = null;
+        let savedColorScheme = null;
+        let savedHljsHref = null;
+        let pdfExported = false;
         let handedOverToPrint = false;
+        const escapedTitle = safeBaseName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        // capable 已在确认框前检测（见方法开头）。
+        // 恢复快照必须在任何可能提前 throw 之前捕获——否则 finally 的恢复逻辑会
+        // 把用户当前主题/hljs 误当成「未设置」清掉（removeAttribute 的危险分支）。
+        const rootEl0 = document.documentElement;
+        savedTheme = rootEl0.getAttribute('data-theme');
+        savedColorScheme = rootEl0.style.getPropertyValue('color-scheme') || null;
+        const hljsLink0 = document.getElementById('highlight-theme');
+        savedHljsHref = hljsLink0 ? hljsLink0.getAttribute('href') : null;
         try {
           await new Promise(r => requestAnimationFrame(r));
+          if (!capable) {
+            const err = new Error('runtime lacks PrintToPdf');
+            err.__noPrintToPdf = true;
+            throw err;
+          }
+
+          // 白纸语义（2026-10-26 用户二轮反馈：PDF 页面必须是白色背景）：打印态强制亮色
+          // 外观 —— 暗色主题的浅色文字印在白纸上不可读（mermaid 也按亮色重绘，见
+          // _preparePdfClone）；配色方案保持用户所选，内容底色由下方字面量 #fff 兜底，
+          // 不依赖任何 CSS 变量解析。恢复在 finally。
+          const rootEl = document.documentElement;
+          savedTheme = rootEl.getAttribute('data-theme');
+          rootEl.setAttribute('data-theme', 'light');
+          // color-scheme 必须同切：theme.js 把 color-scheme:dark 写成了 html **内联样式**
+          //（优先级高于 CSS），只切 data-theme 时 Chromium 仍按暗色 UA 语义渲染画布
+          //（PDF 黑边 #121212 的根因）。恢复在 finally（快照已在 try 外捕获）。
+          try { rootEl.style.colorScheme = 'light'; } catch (_e) { /* 极旧内核无此属性，忽略 */ }
+          const hljsLink = document.getElementById('highlight-theme');
+          savedHljsHref = hljsLink ? hljsLink.getAttribute('href') : null;
+          if (hljsLink && /dark/i.test(savedHljsHref || '')) {
+            hljsLink.href = 'lib/highlight.js/github.min.css';
+            await new Promise((res) => {
+              let done = false;
+              const fin = () => { if (!done) { done = true; res(); } };
+              hljsLink.addEventListener('load', fin, { once: true });
+              hljsLink.addEventListener('error', fin, { once: true });
+              setTimeout(fin, 1500);
+            });
+          }
 
           clone = await this._preparePdfClone();
 
@@ -1508,6 +1960,20 @@
           // #tm-export-overlay），否则会被 `body > *` 的 display:none 一起吞掉。
           printStyle.textContent = `
     html.pdf-printing, body.pdf-printing { height: auto !important; overflow: visible !important; }
+    /* 白纸语义（2026-10-26 用户二轮反馈，必须解决）：PrintToPdf 会把背景印出来，body 的
+       应用底色成了 PDF 页面画布色（用户实测：内容列白、页面其余全灰）。html/body 与内容
+       根容器一律**字面量 #fff**——不随主题变量漂移，连同页面物理边距区域一起覆盖。
+       暗色主题已由 data-theme=light 强制亮色。 */
+    html.pdf-printing, html.pdf-printing body { background: #fff !important; }
+    #pdf-print-root { background: #fff !important; }
+    /* 关键：body 有 transition: background-color .3s ease（styles.css body 规则）——强制
+       亮色/白底后颜色是**渐变过渡**，实测 300ms 才到白；PrintToPdf 在类翻转后约 100ms
+       快照，会把**过渡中的灰色**印进 PDF（真机 timeline 实测：45ms 间隔采样
+       32→81→181→222→244→253→255）。打印态全局禁用 transition，白底即刻生效。 */
+    html.pdf-printing, html.pdf-printing body, html.pdf-printing * { transition: none !important; }
+    /* color-scheme 同切（内联 color-scheme:dark 不切掉时 UA 按暗色语义画画布/滚动条/表单件）：
+       只能加在屏幕规则区，@media print 块内有 400/500 字符窗口断言，勿动 */
+    html.pdf-printing { color-scheme: light !important; }
     html.pdf-printing body > * { display: none !important; }
     html.pdf-printing #pdf-print-root { display: block !important; overflow: visible !important; height: auto !important; }
     /* 进度遮罩要留在屏幕上，但绝不能被打进 PDF（@media print 只作用于打印渲染） */
@@ -1528,7 +1994,24 @@
     #pdf-print-root h1, #pdf-print-root h2, #pdf-print-root h3 { page-break-after: avoid; }
     #pdf-print-root blockquote, #pdf-print-root table, #pdf-print-root img,
     #pdf-print-root .math-display, #pdf-print-root .alert, #pdf-print-root .mermaid-container { page-break-inside: avoid; }
-    #pdf-print-root p, #pdf-print-root li { orphans: 3; widows: 3; }`;
+    #pdf-print-root p, #pdf-print-root li { orphans: 3; widows: 3; }
+    /* ===== 纸面目录页（TOC，2026-11-17）：追加在末尾，不改动上方任何规则体 =====
+       .pdf-toc-end 的 page-break-after 保证目录后正文从新页开始（目录页数自然流动）；
+       点线引导 span 吸收页码宽度差（000 占位 → 真实数字不引起行回排，两遍分页一致）。
+       目录标题「目录」用 div 实现，不进 PDF 书签。 */
+    #pdf-print-root .pdf-toc-page { margin: 0; }
+    #pdf-print-root .pdf-toc-title { font-size: 1.6em; font-weight: 600; text-align: center; margin: 0.4em 0 1.2em; page-break-after: avoid; }
+    #pdf-print-root .pdf-toc-item { margin: 0.25em 0; page-break-inside: avoid; }
+    #pdf-print-root .pdf-toc-level-1 { padding-left: 0; font-weight: 600; }
+    #pdf-print-root .pdf-toc-level-2 { padding-left: 14px; }
+    #pdf-print-root .pdf-toc-level-3 { padding-left: 28px; }
+    #pdf-print-root .pdf-toc-level-4 { padding-left: 42px; }
+    #pdf-print-root .pdf-toc-level-5 { padding-left: 56px; }
+    #pdf-print-root .pdf-toc-level-6 { padding-left: 70px; }
+    #pdf-print-root .pdf-toc-link { display: flex; align-items: baseline; text-decoration: none; color: inherit; }
+    #pdf-print-root .pdf-toc-leader { flex: 1; border-bottom: 1px dotted #999; margin: 0 4px; min-width: 12px; }
+    #pdf-print-root .pdf-toc-num { font-variant-numeric: tabular-nums; }
+    #pdf-print-root .pdf-toc-end { page-break-after: always; }`;
           document.head.appendChild(printStyle);
 
           // 展开所有滚动/裁切容器（与长图 / DOCX 同一口径），否则打印只出可视区那一屏
@@ -1544,38 +2027,109 @@
           await new Promise(r => setTimeout(r, 80));
 
           // A4 = 8.27 × 11.69 英寸；1.5cm ≈ 0.59 英寸（与原 @page margin 保持一致）
-          await TauriApi.printToPdf({
-            options: {
-              path: targetPath,
-              pageWidth: 8.27,
-              pageHeight: 11.69,
-              marginTop: 0.59,
-              marginBottom: 0.59,
-              marginLeft: 0.59,
-              marginRight: 0.59,
-            },
-          });
+          const pdfDims = {
+            pageWidth: 8.27,
+            pageHeight: 11.69,
+            marginTop: 0.59,
+            marginBottom: 0.59,
+            marginLeft: 0.59,
+            marginRight: 0.59,
+          };
+          // ===== 纸面目录页（TOC）：两遍打印（设计文档 2026-11-17 第二阶段）=====
+          // 第一遍 CDP outlineOnly 不落盘，Rust 解析书签大纲回「标题→页码」数组 →
+          // 填真实页码（占位 000 → 数字，点线吸收宽度差，几何不变，两遍分页一致）→
+          // 第二遍正常打印落盘（产物 = 目录页 + 书签大纲）。
+          // CDP 不可用（老运行时）：第一遍回 viaCdp=false → 移除目录页走原生单遍，
+          // 行为 = 现状，绝不出「有目录页但无页码」的半成品。
+          // 生成目录总开关（设置面板）：关闭 = 无纸面目录页、无 PDF 书签、单遍导出，
+          // CDP 参数不带 generateDocumentOutline（产物 = 升级前行为）。
+          const tocEnabled = this.settings.pdfTocEnabled !== false;
+          const tocEntries = tocEnabled
+            ? this._pdfTocEntries(printRoot, this.settings.pdfTocMaxLevel || 6)
+            : [];
+          let tocPageEl = null;
+          if (tocEntries.length) {
+            const tocShell = document.createElement('div');
+            tocShell.innerHTML = this._buildPdfTocHtml(tocEntries);
+            tocPageEl = tocShell.firstElementChild; // .pdf-toc-page
+            printRoot.insertBefore(tocPageEl, printRoot.firstChild);
+          }
+          // 返回结构 PdfPrintOutcome { viaCdp, outlinePages }：viaCdp=true 时产物自带
+          // 书签大纲（CDP generateDocumentOutline）。防御式访问——测试桩 / 旧运行时
+          // resolve 的值可能没有字段，不得因此报错。
+          if (tocPageEl) {
+            const r1 = await TauriApi.printToPdf({
+              options: { path: targetPath, outlineOnly: true, ...pdfDims },
+            });
+            if (r1 && r1.viaCdp) {
+              // 填页码（大纲解析失败/数量不齐时内部全空——目录保留、条目仍可点击，
+              // 设计规格 §B.2 降级语义）。fill 不依赖 activeTab，中途关文档不影响流程。
+              this._fillPdfTocPageNumbers(tocPageEl, printRoot, r1.outlinePages);
+              await TauriApi.printToPdf({ options: { path: targetPath, ...pdfDims } });
+            } else {
+              tocPageEl.remove(); // CDP 不可用：移除目录页，回退原生单遍
+              await TauriApi.printToPdf({ options: { path: targetPath, ...pdfDims } });
+            }
+          } else {
+            // 无目录需求（开关关闭 / 无标题）：单遍导出；generateOutline=false 时
+            // Rust 侧 CDP 参数不带大纲（书签是目录开关的一部分，一并关闭）
+            await TauriApi.printToPdf({
+              options: { path: targetPath, generateOutline: tocEnabled, ...pdfDims },
+            });
+          }
+          pdfExported = true;
           this.setStatus(`${this.t('exportedPDF')}: ${targetPath}`);
         } catch (e) {
-          // 旧版 WebView2 运行时没有 ICoreWebView2_7::PrintToPdf → 回退系统打印，功能不丢
-          console.warn('[exportPDF] PrintToPdf 不可用，回退系统打印:', e);
-          handedOverToPrint = true;
-          try {
-            const fallbackClone = clone || await this._preparePdfClone();
-            const html = await this._buildPdfPrintFrameHtml(fallbackClone);
-            const escapedTitle = safeBaseName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-            await this._exportViaSystemPrint(html, safeBaseName, escapedTitle, () => this._hideExportOverlay());
-          } catch (e2) {
-            console.error('exportPDF fallback error:', e2);
-            this.setStatus(this.t('exportError'));
+          if (capable) {
+            // 运行时明明支持 PrintToPdf 还失败（PDF 被占用 / 磁盘错误等）——明确报错，
+            // 绝不弹系统打印对话框（2026-10-26 用户反馈的割裂体验）。
+            console.error('[exportPDF] PrintToPdf 失败:', e);
+            // 失败必须**看得见**：左下角状态栏容易被忽略，同步弹 danger toast（2026-10-27
+            // 用户反馈"导出没有成功提示"实际是因为失败只落在状态栏）
+            const msg = `${this.t('exportFailed')}: ${e && e.message ? e.message : e}`;
+            this.setStatus(msg);
+            this.showToast(msg, 'danger');
+          } else {
+            // 极旧 WebView2 运行时（无 ICoreWebView2_7::PrintToPdf）：按用户指示回退
+            // 系统打印，功能不丢。回退路径自行管理遮罩（afterprint/30s 收尾时隐藏）。
+            handedOverToPrint = true;
+            try {
+              const fallbackClone = clone || await this._preparePdfClone();
+              const html = await this._buildPdfPrintFrameHtml(fallbackClone);
+              await this._exportViaSystemPrint(html, safeBaseName, escapedTitle, () => this._hideExportOverlay());
+            } catch (e2) {
+              console.error('exportPDF fallback error:', e2);
+              const fbMsg = `${this.t('exportFailed')}: ${e2 && e2.message ? e2.message : e2}`;
+              this.setStatus(fbMsg);
+              this.showToast(fbMsg, 'danger');
+              this._hideExportOverlay();
+            }
           }
         } finally {
+          const rootEl = document.documentElement;
+          if (savedTheme !== null) rootEl.setAttribute('data-theme', savedTheme);
+          else rootEl.removeAttribute('data-theme');
+          if (savedColorScheme !== null) rootEl.style.colorScheme = savedColorScheme;
+          else { try { rootEl.style.removeProperty('color-scheme'); } catch (_e) {} }
+          const hljsLink = document.getElementById('highlight-theme');
+          if (hljsLink && savedHljsHref) hljsLink.href = savedHljsHref;
+          // mermaid 已按亮色/loose 重初始化过（_preparePdfClone），还原预览配置（theme 按
+          // 还原后的实际主题、strict），否则暗色模式下导出完 PDF 预览里新图表全变亮色。
+          if (this._lightMermaidTouched) {
+            this._lightMermaidTouched = false;
+            this._restoreMermaidPreviewConfig();
+          }
           document.documentElement.classList.remove('pdf-printing');
           document.body.classList.remove('pdf-printing');
           if (printStyle && printStyle.parentNode) printStyle.parentNode.removeChild(printStyle);
           if (expandStyle && expandStyle.parentNode) expandStyle.parentNode.removeChild(expandStyle);
           if (printRoot && printRoot.parentNode) printRoot.parentNode.removeChild(printRoot);
-          if (!handedOverToPrint) this._hideExportOverlay();
+          if (!handedOverToPrint) {
+            // 先关遮罩再弹成功提示（DOCX/HTML 同口径：toast 不能被遮罩盖住）。
+            // 回退路径的完成时机在系统打印对话框关闭后（afterprint），遮罩由其自管。
+            this._hideExportOverlay();
+            if (pdfExported) this.showToast(this.t('exportSuccess'), 'success');
+          }
         }
       },
       // PDF 用的 clone 准备：去交互件、摘 MathML 副本、图片内联、Mermaid 按固定 viewBox 重绘。
@@ -1587,39 +2141,9 @@
         this._stripKatexMathml(clone);
         await this._inlineImagesForExport(clone, this.activeTab.filePath);
 
-        const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
-        if (typeof mermaid !== 'undefined' && mermaidContainers.length) {
-          const ff = this._exportPdfFontStack();
-          // 图表一律按亮色 default 主题重绘：纸面是白底，暗色主题的浅色线条在白纸上几乎不可见
-          mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } });
-          for (let i = 0; i < mermaidContainers.length; i++) {
-            const code = (mermaidContainers[i].getAttribute('data-code') || mermaidContainers[i].textContent || '').trim();
-            if (!code) continue;
-            try {
-              const result = await mermaid.render('pdf-mermaid-' + i, PreviewPost.autoStyleMermaid(code, this.settings.mermaidAutoStyle !== false));
-              const wrapper = document.createElement('div');
-              wrapper.className = 'mermaid-container';
-              wrapper.innerHTML = result.svg;
-              const svgEl = wrapper.querySelector('svg');
-              if (svgEl) {
-                svgEl.removeAttribute('style');
-                svgEl.removeAttribute('width');
-                svgEl.removeAttribute('height');
-                const vb = svgEl.getAttribute('viewBox');
-                if (vb) {
-                  const parts = vb.split(/\s+/);
-                  if (parts.length >= 4) {
-                    svgEl.setAttribute('width', parts[2]);
-                    svgEl.setAttribute('height', parts[3]);
-                  }
-                }
-              }
-              mermaidContainers[i].replaceWith(wrapper);
-            } catch (e) {
-              console.error('Mermaid PDF render error for diagram', i, ':', e);
-            }
-          }
-        }
+        // 图表一律按亮色 default 主题重绘：纸面是白底，暗色主题的浅色线条在白纸上几乎不可见。
+        // 实现已抽到公共 _rerenderMermaidLightInClone（HTML / 长图同口径），字体链保持 PDF 专属。
+        await this._rerenderMermaidLightInClone(clone, 'pdf-mermaid-', this._exportPdfFontStack());
         return clone;
       },
       // 回退路径用：把 clone 组装成独立打印帧 HTML（完整 appCSS + 亮色 hljs + katex + 打印补充）
@@ -1643,8 +2167,8 @@
 
         const printCSS = `
     @page { margin: 1.5cm; }
-    html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
-    .preview-content { max-width: 680px !important; margin: 0 auto !important; padding: 16px 24px !important; font-family: ${this._exportPdfFontStack()} !important; }
+    html, body { margin: 0 !important; padding: 0 !important; background: white !important; color-scheme: light !important; }
+    .preview-content { max-width: 680px !important; margin: 0 auto !important; padding: 16px 24px !important; font-family: ${this._exportPdfFontStack()} !important; background: #fff !important; } /* 白纸语义：钉死纯白，nord 等方案的灰紫 --preview-bg 不得漏进来（2026-10-26） */
     ${this._exportExpandRules('.preview-content')}
     .preview-content pre code.hljs,
     .preview-content pre .hljs { background: transparent !important; padding: 12px 16px !important; }
@@ -1742,19 +2266,44 @@
           for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
           const blob = new Blob([bytes], { type: mime });
           const url = URL.createObjectURL(blob);
-          this._imageURLCache.set(dataUri, url);
-          // 容量上限：超限 revoke 最旧 Blob URL，防止长会话多图内存持续增长（历史 bug：只增不减）
-          if (this._imageURLCache.size > this._imageURLCacheMax) {
-            const oldestKey = this._imageURLCache.keys().next().value;
-            const oldestUrl = this._imageURLCache.get(oldestKey);
-            this._imageURLCache.delete(oldestKey);
-            if (typeof URL !== 'undefined' && URL.revokeObjectURL) {
-              URL.revokeObjectURL(oldestUrl);
+          // 容量上限（2026-11-18 重做）：超限淘汰最久未用的「未被 DOM 引用」Blob URL。
+          // ⚠️ ① 必须在插入本条**之前**淘汰旧条目——新 blob 尚未挂上 <img>（调用方拿到
+          // 返回值后才赋 src），若放进候选集会被当成「未使用」当场 revoke，正在处理的
+          // 图立刻裂图。② 不能无脑 revoke 队首（最旧）项——blob URL 直接挂在 <img src>
+          // 上，阅读模式整篇一次过、图多于上限时先处理的图必然排在淘汰队首，revoke 即
+          // 裂图（真机 80 图实测前 16 张全挂 = 80-64；实时预览逐块渲染、存活 blob < 64
+          // 所以没事，与用户「阅读模式有些图显示不出来、实时预览正常」完全吻合，且每轮
+          // 重渲染轮换挂哪一批 = 「有些图」时好时坏）。软上限：扫 LRU 序淘汰第一条未被
+          // 当前文档 <img> 引用的旧条目；全被引用则本次不淘汰（缓存临时超限）——被引用
+          // 的 blob 由 re-render 重建 src 释放引用、beforeunload 全量 revoke 兜底，不泄漏。
+          if (this._imageURLCache.size >= this._imageURLCacheMax) {
+            let oldestKey = null;
+            let oldestUrl = null;
+            for (const k of this._imageURLCache.keys()) {
+              const u = this._imageURLCache.get(k);
+              if (!this._isBlobUrlInUse(u)) { oldestKey = k; oldestUrl = u; break; }
+            }
+            if (oldestKey !== null) {
+              this._imageURLCache.delete(oldestKey);
+              if (typeof URL !== 'undefined' && URL.revokeObjectURL) {
+                URL.revokeObjectURL(oldestUrl);
+              }
             }
           }
+          this._imageURLCache.set(dataUri, url);
           return url;
         } catch (e) {
           return dataUri;
+        }
+      },
+      // blob URL 是否仍被当前文档的 <img> 引用（淘汰保护：引用中的 URL revoke 即裂图）。
+      // blob URL 不含引号/反斜杠，可直接内插属性选择器；无 document（jsdom 部分场景）/异常时按未引用处理。
+      _isBlobUrlInUse(url) {
+        try {
+          if (typeof document === 'undefined' || !document.querySelector || !url) return false;
+          return !!document.querySelector('img[src="' + url + '"]');
+        } catch (_) {
+          return false;
         }
       },
   };

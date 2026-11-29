@@ -86,9 +86,23 @@
           this.hideLoading();
         }
       },
+      // 会话键：主窗口固定键；分离编辑器窗口按 label 拆键（同源 localStorage 全窗口共享，
+      // 不拆则多窗口 saveSession 互相覆盖）。_detachedLabel 由 app.js boot 分离分支设置；
+      // 测试可直接注入。boot 参数与键口径见 multi-window.js / 设计文档定案 4。
+      sessionKey() {
+        // 单一来源：优先用 boot 注入的 _detachedLabel；缺失时解析一次 URL 并回填，
+        // 之后不再重复解析（避免两套来源长期并存漂移）。
+        if (!this._detachedLabel) {
+          const boot = (window.TMMultiWindow && window.TMMultiWindow.parseBootParams)
+            ? window.TMMultiWindow.parseBootParams(window.location.search)
+            : null;
+          if (boot && boot.detached) this._detachedLabel = boot.label;
+        }
+        return this._detachedLabel ? 'tizumark-session-' + this._detachedLabel : 'tizumark-session';
+      },
       loadSession() {
         try {
-          const raw = localStorage.getItem('tizumark-session');
+          const raw = localStorage.getItem(this.sessionKey());
           if (!raw) return null;
           const data = JSON.parse(raw);
           if (!data || data.version !== 2) return null;
@@ -111,19 +125,61 @@
             }));
           const data = {
             version: 2,
+            // saveSession 只序列化有 filePath 的标签，tabs:[] 既可能是「用户关光了标签」，
+            // 也可能是「只有一个未保存的空白文档」。显式标志让重启后能保持空态。
+            // 旧版本读不到该字段会按 tabs:[] 回退默认单标签，属安全降级。
+            emptyTabs: this.tabs.length === 0,
             activeFilePath: (this.activeTab && this.activeTab.filePath) ? this.activeTab.filePath : null,
             tabs,
             workspaceFolder: this.workspaceFolder || null,
             expandedFolders: this.expandedFolders ? Array.from(this.expandedFolders) : [],
           };
-          localStorage.setItem('tizumark-session', JSON.stringify(data));
+          localStorage.setItem(this.sessionKey(), JSON.stringify(data));
         } catch (e) { /* ignore */ }
+      },
+      // 分离窗口 boot：从交接负载重建 Tab（内容/未保存态已随迁，不读盘）。
+      // 口径对齐 restoreSession：kind 经 classifyFile 归一（防图片被当文本读）、
+      // 源窗口的加载失败态（_loadError）在此可见化；光标/滚动/预览滚动原样带回。
+      restoreDetachedTab(st) {
+        st = st || {};
+        const fallbackName = st.filePath ? st.filePath.split(/[/\\]/).pop() : `${this.t('untitled')}0`;
+        const tab = new Tab(st.name || fallbackName, st.content || '', st.filePath, st.kind || 'markdown');
+        if (tab.filePath && window.FileTypes && window.FileTypes.classifyFile) {
+          tab.kind = window.FileTypes.classifyFile(tab.filePath);
+        }
+        tab.savedContent = st.savedContent != null ? st.savedContent : (st.content || '');
+        tab.cursorPos = st.cursorPos || { line: 0, ch: 0 };
+        tab.scrollPos = st.scrollPos || { top: 0, left: 0 };
+        tab.previewScrollTop = st.previewScrollTop || 0;
+        tab.fileMeta = st.fileMeta || null;
+        tab.pendingExternalChange = !!st.pendingExternalChange;
+        tab._loaded = true; // 内容已随迁，不再读盘
+        tab._loadError = !!st._loadError;
+        if (tab._loadError && tab.filePath) {
+          this.reportError('E_NOT_FOUND', { context: { path: tab.filePath }, params: { name: tab.name }, error: new Error('handoff carried _loadError') });
+        }
+        return tab;
       },
       async restoreSession() {
         const session = this.loadSession();
         if (!session) return false;
         const tabs = session.tabs || [];
         const workspaceFolder = session.workspaceFolder || null;
+        // 允许 0 标签：命中 emptyTabs 时直接覆盖构造器默认单标签并进入空态，
+        // 不再走下面两处 return false / 补空白 Tab 分支。
+        if (session.emptyTabs && tabs.length === 0) {
+          this.tabs = [];
+          this.activeTabIndex = -1;
+          this.updateTabBar();
+          if (workspaceFolder) {
+            this.workspaceFolder = workspaceFolder;
+            this.expandedFolders = new Set(session.expandedFolders || []);
+            await this.renderFolderTree();
+            this.showSidebar();
+            this.startFolderWatch();
+          }
+          return true;
+        }
         if (tabs.length === 0 && !workspaceFolder) return false;
   
         const restored = [];
@@ -191,7 +247,7 @@
         const restoreScroll = (active && active.scrollPos) || { top: 0, left: 0 };
         const restorePreviewTop = (active && active.previewScrollTop) || 0;
   
-        this.cm.setValue(this.activeTab.content || '');
+        this.cm.setValue((this.activeTab && this.activeTab.content) || '');
         this.cm.setCursor(restoreCursor);
         this.cm.clearHistory();
         this.updateTabBar();
@@ -227,9 +283,13 @@
           this.setStatus(this.t('formatUnsupported'));
           return;
         }
-        this._beginPaneLoad();
+        // loading 层按需挂（issue #74）：仅新开文件时显示，覆盖下方 readFileNormalized
+        // 的磁盘读取阶段；已存在的 tab 走 switchTab（其内部按需挂——已加载 tab 不闪，
+        // 无条件挂叠加 hidePaneLoading 的 180ms 最短显示 = 从文件树点开已打开文件必闪）
+        const existingIndex = this.tabs.findIndex(t => t.filePath === filePath);
+        const needsPaneLoad = existingIndex === -1;
+        if (needsPaneLoad) this._beginPaneLoad();
         try {
-          const existingIndex = this.tabs.findIndex(t => t.filePath === filePath);
           if (existingIndex !== -1) {
             await this.switchTab(existingIndex);
             this.saveSession();
@@ -267,12 +327,17 @@
           // 打开失败：结构化错误码（E_NOT_FOUND/E_PERMISSION/...）或兜底 E_IO，用户可见 toast + 开发可见 console
           this.reportError(e.code || 'E_IO', { context: { path: filePath }, error: e, params: e.params, detail: e.detail });
         } finally {
-          this._endPaneLoad();
+          if (needsPaneLoad) this._endPaneLoad();
         }
       },
       // 非 Markdown 明文文件：按扩展名选择 CodeMirror 语法高亮模式（仅高亮，不改变编辑行为）
       _applyCodeMode(ext) {
         if (!this.cm || typeof this.cm.setOption !== 'function') return;
+        // md/markdown 与未知扩展名兜底必须复用 editor-core 的基础配置（TMConst.MD_MODE_CFG，
+        // 含行内格式 token 中和 tokenTypeOverrides）——裸 'gfm' 字符串会把该配置整体覆盖丢失，
+        // **粗体** 等重新出现格式化外观（2026-11-15 真机实锤：打开 demo.md 后 token 回退）。
+        const MD_MODE_CFG = window.TMConst && window.TMConst.MD_MODE_CFG;
+        const mdMode = (MD_MODE_CFG && typeof MD_MODE_CFG === 'object') ? MD_MODE_CFG : 'gfm';
         const map = {
           js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
           ts: 'javascript', tsx: 'javascript',
@@ -284,10 +349,10 @@
           json: 'javascript',
           yml: 'yaml', yaml: 'yaml',
           sh: 'shell', bash: 'shell', zsh: 'shell',
-          md: 'gfm', markdown: 'gfm',
+          md: mdMode, markdown: mdMode,
         };
-        const mode = map[(ext || '').toLowerCase()] || 'gfm';
-        try { this.cm.setOption('mode', mode); } catch (e) { try { this.cm.setOption('mode', 'gfm'); } catch (_) {} }
+        const mode = map[(ext || '').toLowerCase()] || mdMode;
+        try { this.cm.setOption('mode', mode); } catch (e) { try { this.cm.setOption('mode', mdMode); } catch (_) {} }
       },
       async openFolder() {
         try {
@@ -695,6 +760,52 @@
           this.showToast(this.t('fileRenameFailed') + ': ' + e, 'danger');
         }
       },
+      // 标签页右键「重命名」：已保存文件则重命名磁盘 + 同步 tab；未保存标签仅改显示名。
+      // 与 fileTreeRename 共享 showPromptDialog / validateFileName / baseName / parentPath /
+      // joinPath / pathExists / TauriApi.renamePath，不重复造轮子（2026-10-31 新增）。
+      async renameTabByIndex(index) {
+        if (typeof index !== 'number' || index < 0 || index >= this.tabs.length) return;
+        const tab = this.tabs[index];
+        if (!tab) return;
+        const oldName = tab.filePath ? this.baseName(tab.filePath) : tab.name;
+        let newName = await this.showPromptDialog({
+          title: this.t('fileRename'),
+          message: this.t('renamePrompt'),
+          value: oldName,
+          selectBase: true
+        });
+        if (newName === null) return;
+        if (!tab.filePath) {
+          // 未保存（新建）标签：仅改显示名，不动磁盘
+          newName = newName.trim();
+          if (!newName) return;
+          tab.name = newName;
+          this.updateTabBar();
+          return;
+        }
+        // 已保存文件：用户漏输扩展名且原名有扩展名（非隐藏文件，点号在 >0 位置）时自动补回
+        if (!newName.includes('.') && oldName.includes('.') && oldName.lastIndexOf('.') > 0) {
+          newName += oldName.slice(oldName.lastIndexOf('.'));
+        }
+        const err = this.validateFileName(newName);
+        if (err) { this.showToast(err, 'danger'); return; }
+        if (newName === oldName) return;
+        const parent = this.parentPath(tab.filePath);
+        const newPath = this.joinPath(parent, newName);
+        if (await this.pathExists(newPath)) { this.showToast(this.t('nameExists'), 'danger'); return; }
+        try {
+          await TauriApi.renamePath({ from: tab.filePath, to: newPath });
+          tab.filePath = newPath;
+          tab.name = newName;
+          this.updateTabBar();
+          this.saveSession();
+          this.renderFolderTree();
+          await this.refreshFileMeta(tab);
+          this.setStatus(this.t('fileRename') + ': ' + oldName + ' → ' + newName);
+        } catch (e) {
+          this.showToast(this.t('fileRenameFailed') + ': ' + e, 'danger');
+        }
+      },
       async fileTreeDelete() {
         const ctx = this._fileTreeCtx;
         if (!ctx) return;
@@ -1062,6 +1173,11 @@
       async _renderFolderTreeNow() {
         const treeEl = document.getElementById('folder-tree');
         if (!treeEl) return;
+        // 重建代次：打开文件夹 / 打开文件 / folder-changed / 文件操作 / 设置变更都会触发本方法，
+        // 先清空 treeEl 再 await listDir 时，多个并发重建会各自把一整份结果 append 到同一容器
+        // → 目录重复出现。seq 让被新一轮取代的旧渲染在 await 之后直接作废。
+        this._treeRenderSeq = (this._treeRenderSeq || 0) + 1;
+        const seq = this._treeRenderSeq;
         // 拖拽进行中重渲染（folder-changed 防抖、关闭工作区等）：源行即将被移除，
         // 浏览器对已移除节点不可靠派发收尾事件 → 在这里主动走 _treeDragEnd 收尾
         // （取消态会恢复拖拽前的剪贴板/上下文；drop 完成态则只清状态）。
@@ -1107,9 +1223,10 @@
           treeEl.appendChild(empty);
           return;
         }
-        await this.renderFolderLevel(this.workspaceFolder, treeEl, 0);
+        await this.renderFolderLevel(this.workspaceFolder, treeEl, 0, seq);
       },
-      async renderFolderLevel(dirPath, containerEl, depth) {
+      // seq 为 renderFolderTree 的重建代次；点击展开子目录时不传（该容器是新建的、无需代次校验）。
+      async renderFolderLevel(dirPath, containerEl, depth, seq) {
         if (depth > 20) return; // 防御：限制目录递归深度，避免深层嵌套/符号链接环导致浏览器卡死
         const CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>';
         const FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>';
@@ -1125,6 +1242,11 @@
         } catch (e) {
           return;
         }
+        // 旧代次在 await 期间已被新一轮重建取代：直接丢弃，绝不能清容器或再 append
+        // （否则会抹掉新结果 / 叠出第二份目录）。
+        if (seq != null && seq !== this._treeRenderSeq) return;
+        // 本层填充幂等：即便两个调用共用同一容器，也只保留最后一次的结果
+        containerEl.replaceChildren();
         const rawEntries = Array.isArray(listing)
           ? listing
           : (listing && Array.isArray(listing.entries) ? listing.entries : []);
@@ -1134,6 +1256,8 @@
         const entries = this._filterTreeEntries(sorted, this.settings.showAllFiles);
         const truncated = !!(listing && listing.truncated);
         for (const entry of entries) {
+          // 目录展开时会再 await 递归渲染，期间可能又起了新一轮重建；每轮 append 前都校验代次
+          if (seq != null && seq !== this._treeRenderSeq) return;
           const node = document.createElement('div');
           node.className = 'tree-node ' + (entry.is_dir ? 'tree-folder' : 'tree-file');
           node.dataset.path = entry.path;
@@ -1179,7 +1303,7 @@
             node.appendChild(row);
             node.appendChild(childContainer);
             if (expanded) {
-              await this.renderFolderLevel(entry.path, childContainer, depth + 1);
+              await this.renderFolderLevel(entry.path, childContainer, depth + 1, seq);
             }
             row.addEventListener('click', async () => {
               if (this._treeDragSuppressClick) { this._treeDragSuppressClick = false; return; } // 拖拽结束后的 click 是拖拽尾巴，不是点击
@@ -1255,6 +1379,7 @@
   
           containerEl.appendChild(node);
         }
+        if (seq != null && seq !== this._treeRenderSeq) return;
         if (truncated) {
           const ph = document.createElement('div');
           ph.className = 'tree-node tree-file tree-truncated';
@@ -1269,20 +1394,130 @@
         }
         this.highlightTreeActiveFile();
       },
+      // 路径比较统一口径：Windows 下大小写不敏感且 \ 与 / 都可作为分隔符，
+      // 直接用字符串相等判断会漏高亮（同一文件经不同入口打开时写法可能不同）。
+      _pathKey(p) {
+        return String(p == null ? '' : p)
+          .replace(/\\/g, '/')
+          .replace(/\/{2,}/g, '/')
+          .replace(/\/+$/, '')
+          .toLowerCase();
+      },
       highlightTreeActiveFile() {
         const treeEl = document.getElementById('folder-tree');
         if (!treeEl) return;
         const activePath = (this.activeTab && this.activeTab.filePath) ? this.activeTab.filePath : null;
         treeEl.querySelectorAll('.tree-row.active').forEach(el => el.classList.remove('active'));
         if (!activePath) return;
+        const activeKey = this._pathKey(activePath);
         treeEl.querySelectorAll('.tree-node.tree-file').forEach(node => {
-          if (node.dataset.path === activePath) {
+          if (this._pathKey(node.dataset.path) === activeKey) {
             const row = node.querySelector('.tree-row');
             if (row) row.classList.add('active');
           }
         });
       },
+      // 「定位当前文档」：展开文件所在的各级目录（懒加载层级按需渲染），高亮并滚动到可视区。
+      // 高亮只作用于已渲染的节点，目录折叠/面板收起时看不到，所以需要用户主动定位时补齐。
+      async locateActiveFile() {
+        const filePath = (this.activeTab && this.activeTab.filePath) ? this.activeTab.filePath : null;
+        if (!filePath) {
+          this.showToast(this.t('locateNoActiveFile'));
+          return;
+        }
+        if (!this.workspaceFolder || !this._relativeTreeSegments(filePath, this.workspaceFolder)) {
+          this.showToast(this.t('locateNotInWorkspace'));
+          return;
+        }
+        // 面板/侧边栏收起时先恢复，保证定位结果可见
+        if (this.settings.sidebarHidden) this.showSidebar();
+        if (this.settings.filesCollapsed) {
+          this.settings.filesCollapsed = false;
+          this.saveSettings();
+          this.applyPanelCollapse();
+        }
+        let row = await this._walkToTreeFile(filePath);
+        if (!row) {
+          // 树可能因外部新建/删除而过期：重建一次再尝试
+          await this.renderFolderTree();
+          row = await this._walkToTreeFile(filePath);
+        }
+        if (!row) {
+          this.showToast(this.t('locateNotFound'));
+          return;
+        }
+        // 先清掉可能残留的旧高亮，再标记目标行
+        this.highlightTreeActiveFile();
+        row.classList.add('active');
+        if (typeof row.scrollIntoView === 'function') {
+          row.scrollIntoView({ block: 'center' });
+        }
+      },
+      // filePath 相对 workspaceFolder 的路径分段；不在工作区内返回 null
+      _relativeTreeSegments(filePath, rootPath) {
+        const rootKey = this._pathKey(rootPath);
+        const fileKey = this._pathKey(filePath);
+        if (!rootKey || !fileKey || fileKey === rootKey) return null;
+        if (fileKey.indexOf(rootKey + '/') !== 0) return null;
+        return fileKey.slice(rootKey.length + 1).split('/').filter(Boolean);
+      },
+      // 沿目录层级逐级展开（必要时渲染懒加载子级），返回目标文件所在行；任一环节失败返回 null
+      async _walkToTreeFile(filePath) {
+        const treeEl = document.getElementById('folder-tree');
+        if (!treeEl) return null;
+        const segs = this._relativeTreeSegments(filePath, this.workspaceFolder);
+        if (!segs) return null;
+        let container = treeEl;
+        let currentPath = this.workspaceFolder;
+        for (let i = 0; i < segs.length; i++) {
+          const isLast = i === segs.length - 1;
+          const targetKey = this._pathKey(currentPath) + '/' + segs[i];
+          let node = null;
+          for (const child of container.querySelectorAll(':scope > .tree-node')) {
+            if (this._pathKey(child.dataset.path) === targetKey) { node = child; break; }
+          }
+          if (!node) return null;
+          if (isLast) {
+            return node.classList.contains('tree-file') ? node.querySelector(':scope > .tree-row') : null;
+          }
+          if (!node.classList.contains('tree-folder')) return null;
+          if (!node.classList.contains('expanded')) await this._expandTreeFolder(node);
+          const children = node.querySelector(':scope > .tree-children');
+          if (!children) return null;
+          children.classList.remove('hidden');
+          if (children.childElementCount === 0) {
+            try {
+              await this.renderFolderLevel(node.dataset.path, children, this._treeDepthOf(node) + 1);
+            } catch (_) { return null; }
+          }
+          container = children;
+          currentPath = node.dataset.path;
+        }
+        return null;
+      },
+      // 展开单个目录节点（与点击展开保持同样的 expanded 类/图标/会话记忆）
+      async _expandTreeFolder(node) {
+        const FOLDER_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg>';
+        node.classList.add('expanded');
+        const childContainer = node.querySelector(':scope > .tree-children');
+        if (childContainer) childContainer.classList.remove('hidden');
+        const icon = node.querySelector(':scope > .tree-row .tree-icon.folder');
+        if (icon) icon.innerHTML = FOLDER_OPEN;
+        if (node.dataset.path) this.expandedFolders.add(node.dataset.path);
+        this.saveSession();
+      },
+      // 节点深度（根级为 0），用于 renderFolderLevel 的递归深度参数
+      _treeDepthOf(node) {
+        let depth = 0;
+        let p = node.parentElement;
+        while (p && p.id !== 'folder-tree') {
+          if (p.classList.contains('tree-children')) depth++;
+          p = p.parentElement;
+        }
+        return depth;
+      },
       async saveFile() {
+        if (!this.activeTab) return;
         try {
           let path = this.activeTab.filePath;
           if (!path) {
@@ -1310,6 +1545,7 @@
         }
       },
       async saveAsFile() {
+        if (!this.activeTab) return;
         try {
           const path = await dialogSave({
             defaultPath: this.activeTab.filePath || `${this.activeTab.name}`,

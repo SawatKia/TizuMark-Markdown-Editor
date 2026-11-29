@@ -402,6 +402,9 @@
               <button id="btn-refresh-folders" class="panel-action-btn" type="button" title="刷新文件列表" aria-label="刷新文件列表">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
               </button>
+              <button id="btn-locate-file" class="panel-action-btn" type="button" title="定位当前文档" aria-label="定位当前文档">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
               <button id="btn-all-folders" class="panel-action-btn" type="button" title="展开/折叠全部目录" aria-label="展开或折叠全部目录">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3 3-3-3"/><path d="m15 5-3-3-3 3"/></svg>
               </button>
@@ -476,7 +479,14 @@
             </div>
             <div id="editor-wrapper"></div>
           </div>
-          <div class="resizer" id="resizer"></div>
+          <div class="resizer" id="resizer" title="拖动调整分屏比例，双击切换左右/上下分屏">
+            <!-- 分屏中央控制钮：折叠编辑 / 切方向 / 折叠预览（横向分屏竖排、上下分屏横排；
+                 图标为 Lucide（lucide-static v0.469.0，ISC），折叠态由 _syncFoldButtons 换
+                 panel-*-open 并贴边停靠，见 styles.css .split-fold-btn 停靠段） -->
+            <button id="btn-fold-editor" class="split-fold-btn" type="button" title="折叠编辑器" aria-label="折叠编辑器" data-icon="chevron-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+            <button id="btn-split-orientation" class="split-orientation-btn" type="button" title="切换分屏方向" aria-label="切换分屏方向" data-icon="columns-2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg></button>
+            <button id="btn-fold-preview" class="split-fold-btn" type="button" title="折叠预览" aria-label="折叠预览" data-icon="chevron-right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+          </div>
           <div class="preview-pane" id="preview-pane">
             <div id="preview-wrapper">
               <div id="preview" class="preview-content"></div>
@@ -487,6 +497,47 @@
               </button>
             </div>
           </div>
+          <!-- 空态欢迎页：与 .editor-row 平级而非盖住整个 .editor-container，
+               这样标签栏与「+」按钮始终可点，用户随时能新建/打开第一个文档。 -->
+          <div id="empty-welcome" class="empty-welcome hidden" aria-hidden="true">
+            <div class="empty-welcome-inner">
+              <!-- 主视觉：双层稿纸 + 主题色折角 + Markdown「#」徽章（参考 VS Code 空编辑区的
+                   低对比大号水印，但保留一点品牌色点睛）。图标为自绘线性 SVG，不依赖外部资源。 -->
+              <div class="empty-welcome-hero" aria-hidden="true">
+                <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <defs>
+                    <linearGradient id="ew-paper-fill" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="var(--accent-color)" stop-opacity=".18"/>
+                      <stop offset="1" stop-color="var(--accent-color)" stop-opacity=".01"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M20 12h22l12 12v38a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4Z" opacity=".26"/>
+                  <path d="M28 18h18l12 12v34a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4V22a4 4 0 0 1 4-4Z" fill="url(#ew-paper-fill)"/>
+                  <path d="M46 18v12h12" stroke="var(--accent-color)" fill="color-mix(in srgb, var(--accent-color) 22%, transparent)"/>
+                  <path d="M32 40h18" stroke="var(--accent-color)" stroke-width="2.4"/>
+                  <path d="M32 48h15M32 56h11" opacity=".42"/>
+                  <circle cx="62" cy="62" r="11" fill="var(--accent-color)" stroke="none"/>
+                  <path d="M60 57.5 58 67M65 57.5 63 67M57 60.5h10M56.5 64.5h10" stroke="var(--accent-text)" stroke-width="1.5"/>
+                </svg>
+              </div>
+              <!-- 标题文案保留给屏幕阅读器 / i18n 测试，视觉上由上方大图标承担 -->
+              <h2 id="empty-welcome-title" class="empty-welcome-title"></h2>
+              <p id="empty-welcome-hint" class="empty-welcome-hint"></p>
+              <div class="empty-welcome-actions">
+                <!-- 按钮内部不留空白文本节点：契约测试按 textContent 断言文案 -->
+                <button id="btn-empty-new" type="button" class="empty-welcome-btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15h6"/></svg><span id="btn-empty-new-label" class="ew-btn-label"></span></button>
+                <button id="btn-empty-open" type="button" class="empty-welcome-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.3 10H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg><span id="btn-empty-open-label" class="ew-btn-label"></span></button>
+              </div>
+              <div id="empty-welcome-recent" class="empty-welcome-recent hidden">
+                <div id="empty-welcome-recent-title" class="empty-welcome-section-title"></div>
+                <div id="empty-welcome-recent-list" class="empty-welcome-recent-list"></div>
+              </div>
+              <div class="empty-welcome-foot">
+                <p id="empty-welcome-drop" class="empty-welcome-tip"><svg class="ew-tip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M20 17v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/></svg><span id="empty-welcome-drop-label"></span></p>
+                <p id="empty-welcome-shortcuts" class="empty-welcome-shortcuts"></p>
+              </div>
+            </div>
+          </div>
         </div>
         <div id="pane-loading" class="pane-loading hidden"><div class="pane-spinner"></div></div>
       </div>
@@ -494,8 +545,6 @@
       <button id="sidebar-float-btn" class="sidebar-float-btn sidebar-open" type="button" title="切换侧边栏" aria-pressed="true" aria-label="切换侧边栏">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
       </button>
-      <div class="side-btn" id="btn-side-left" title="折叠编辑器">&#9664;</div>
-      <div class="side-btn" id="btn-side-right" title="折叠预览">&#9654;</div>
     </main>
 
     <footer class="statusbar">
@@ -530,6 +579,10 @@
   <script src="lib/codemirror/addon/search/jump-to-line.js"></script>
   <script src="lib/codemirror/addon/dialog/dialog.js"></script>
   <script src="lib/codemirror/addon/selection/active-line.js"></script>
+  <!-- 源码模式区块折叠：foldcode 提供 foldCode/foldAll 等命令，foldgutter 提供行号槽里的
+       折叠箭头。折叠范围由 modules/code-fold.js 自定义（标题章节 / 围栏与公式 / 长段落）。 -->
+  <script src="lib/codemirror/addon/fold/foldcode.js"></script>
+  <script src="lib/codemirror/addon/fold/foldgutter.js"></script>
   <script src="lib/highlight.js/highlight.min.js"></script>
   <script src="lib/katex/katex.min.js"></script>
   <script src="lib/katex/auto-render.min.js"></script>
@@ -812,13 +865,14 @@
     <div class="dialog confirm-dialog">
       <div class="dialog-header">
         <h2 id="confirm-dialog-title">确认</h2>
+        <button class="dialog-close" id="confirm-dialog-close" aria-label="关闭">&times;</button>
       </div>
       <div class="dialog-content">
+        <p id="confirm-dialog-message" style="white-space: pre-line;">确定要恢复默认设置吗？</p>
         <div id="confirm-dialog-warning" class="dialog-warning hidden">
           <span class="dialog-warning-icon" aria-hidden="true">⚠</span>
           <span id="confirm-dialog-warning-text"></span>
         </div>
-        <p id="confirm-dialog-message" style="white-space: pre-line;">确定要恢复默认设置吗？</p>
       </div>
       <div class="dialog-footer">
         <button id="confirm-dialog-cancel" class="dialog-btn">取消</button>
@@ -1053,6 +1107,10 @@
             <label>显示行号</label>
             <label class="toggle"><input type="checkbox" id="set-line-numbers" checked><span class="toggle-slider"></span></label>
           </div>
+          <div class="settings-row">
+            <label>源码区块折叠</label>
+            <label class="toggle"><input type="checkbox" id="set-code-folding" checked><span class="toggle-slider"></span></label>
+          </div>
           </div>
         </div>
         <div class="settings-section" data-collapsed="false">
@@ -1077,6 +1135,10 @@
           <div class="settings-row">
             <label>代码块自动换行</label>
             <label class="toggle"><input type="checkbox" id="set-code-wrap"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="settings-row">
+            <label>对齐方式</label>
+            <div id="set-preview-align"></div>
           </div>
           <div class="settings-row">
             <label>代码块滚动条</label>
@@ -1129,6 +1191,14 @@
           <div class="settings-row">
             <label>关闭窗口时</label>
             <div id="set-close-action"></div>
+          </div>
+          <div class="settings-row">
+            <label>导出 PDF 生成目录</label>
+            <label class="toggle"><input type="checkbox" id="set-pdf-toc-enabled"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="settings-row">
+            <label>PDF 目录收录深度</label>
+            <div id="set-pdf-toc-depth"></div>
           </div>
           <div class="settings-row">
             <label>退出时关闭所有标签</label>
@@ -1443,12 +1513,16 @@
 
   <!-- 标签页右键菜单 -->
   <div id="context-menu-tab" class="context-menu hidden">
+    <div class="context-menu-item" data-action="tab-open-in-window"><span>在新窗口打开</span></div>
+    <div class="context-menu-item" data-action="tab-move-to-window"><span>移动到新窗口</span></div>
     <div class="context-menu-item" data-action="tab-close"><span>关闭</span></div>
     <div class="context-menu-item" data-action="tab-close-others"><span>关闭其他</span></div>
     <div class="context-menu-item" data-action="tab-close-all"><span>关闭所有</span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item" data-action="tab-copy-path"><span>复制文件路径</span></div>
     <div class="context-menu-item" data-action="tab-open-containing"><span>打开所在目录</span></div>
+    <div class="context-menu-separator"></div>
+    <div class="context-menu-item" data-action="tab-rename"><span>重命名</span></div>
   </div>
 
   <!-- 文件树右键菜单：action 用 file- 前缀避免与编辑器菜单的 cut/copy/paste 冲突（合并自 PR #36） -->
@@ -1499,6 +1573,7 @@
 <script src="modules/preview-window.js"></script>
 <script src="modules/tauri-api.js"></script>
 <script src="modules/constants.js"></script>
+<script src="modules/multi-window.js"></script>
 <script src="modules/file-types.js"></script>
 <script src="modules/file-search.js"></script>
 <script src="modules/dialog-drag-resize.js"></script>
@@ -1515,6 +1590,7 @@
 <script src="modules/theme.js"></script>
 <script src="modules/font.js"></script>
 <script src="modules/shortcuts.js"></script>
+<script src="modules/code-fold.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
 <script src="modules/find.js"></script>

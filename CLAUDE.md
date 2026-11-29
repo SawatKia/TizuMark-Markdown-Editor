@@ -40,6 +40,7 @@ Tauri v2 desktop shell + native CodeMirror 5 (not CM6) + plain JS. Details and A
 - Versions follow SemVer. Bump with `node scripts/bump-version.cjs <x.y.z>`, then check with `node scripts/check-version.mjs`.
 - Install text in release notes lives in `docs/release-install-notes.md`. It must say that `.exe` setup upgrades in place, `.msi` installs need an uninstall first, and the portable build shares data with the installed one. Keep it in sync with the skill and the sync workflow.
 - Builds are unsigned and auto-update is off. Upstream's updater key and `CLAUDE.md`'s signing section below do not apply to fork releases. Do not use them.
+- Manual upstream sync ("update"): use the `upstream-sync` skill (`.claude/skills/upstream-sync/SKILL.md`). Each sync round gets `changelog/v<x.y.z>.md` + a line in `CHANGELOG.md`.
 - Automated sync: `.github/workflows/sync-upstream.yml`. Decisions and their reasons are in `decisions.md`.
 
 <!-- superpowers-zh:begin (do not edit between these markers) -->
