@@ -25,7 +25,7 @@
      * @param {HTMLElement} rootEl 容器元素（调用方传带 id 的空 div，如 #set-theme-mode）
      * @param {Object} opts
      * @param {string} [opts.value] 初始值
-     * @param {Function} opts.optionsProvider (t) => [{ value, label }]
+     * @param {Function} opts.optionsProvider (t) => [{ value, label, swatches? }]  swatches: 可选色值数组，渲染为选项/当前值左侧的小色块
      * @param {Function} [opts.t] i18n 取词函数 (key) => string
      * @param {string} [opts.ariaLabel] 无障碍标签（通常为该行标题，如「主题模式」）
      * @param {Function} [opts.onChange] (value) => void，选中时触发
@@ -256,6 +256,28 @@
 
     _renderInput() {
       this.input.value = this._labelFor(this._value) || '';
+      // 可选色板：选中项带 swatches 时，在输入框左侧叠加一排小色块（仅装饰，aria-hidden）
+      const hit = this._options.find((o) => o.value === this._value);
+      const sw = hit && Array.isArray(hit.swatches) && hit.swatches.length ? hit.swatches : null;
+      if (this._valueSwatches) { this._valueSwatches.remove(); this._valueSwatches = null; }
+      this.root.classList.toggle('select-component-has-swatches', !!sw);
+      if (sw) {
+        this._valueSwatches = this._makeSwatches(sw);
+        this._valueSwatches.classList.add('select-component-value-swatches');
+        this.root.appendChild(this._valueSwatches);
+      }
+    }
+
+    _makeSwatches(colors) {
+      const box = document.createElement('span');
+      box.className = 'select-component-swatches';
+      box.setAttribute('aria-hidden', 'true');
+      colors.forEach((c) => {
+        const i = document.createElement('i');
+        i.style.background = c;
+        box.appendChild(i);
+      });
+      return box;
     }
 
     _renderList() {
@@ -269,7 +291,16 @@
         el.id = this._dropdownId + '-opt-' + i;
         el.setAttribute('aria-selected', selected ? 'true' : 'false');
         el.setAttribute('data-value', String(o.value));
-        el.textContent = o.label;
+        if (Array.isArray(o.swatches) && o.swatches.length) {
+          el.classList.add('select-component-item-swatched');
+          el.appendChild(this._makeSwatches(o.swatches));
+          const label = document.createElement('span');
+          label.className = 'select-component-item-label';
+          label.textContent = o.label;
+          el.appendChild(label);
+        } else {
+          el.textContent = o.label;
+        }
         this.dropdown.appendChild(el);
       });
     }

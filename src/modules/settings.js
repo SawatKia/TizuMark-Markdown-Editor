@@ -203,7 +203,10 @@
         document.getElementById('set-clear-tabs-on-quit').checked = s.clearTabsOnQuit === true;
         const mas = document.getElementById('set-mermaid-auto-style');
         if (mas) mas.checked = s.mermaidAutoStyle !== false;
-        if (this._selects && this._selects.mermaidTheme) this._selects.mermaidTheme.setValue(s.mermaidTheme || 'classic', true);
+        if (this._selects && this._selects.mermaidTheme) {
+          this._selects.mermaidTheme.setValue(s.mermaidTheme || 'classic', true);
+          this._selects.mermaidTheme.applyI18n(); // refresh swatches for the current light/dark mode
+        }
         const asd = document.getElementById('set-autosave-days');
         if (asd) asd.value = s.autoSaveRetentionDays;
         const sdf = document.getElementById('set-show-dot-folders');
@@ -571,7 +574,11 @@
             value: this.settings.mermaidTheme || 'classic',
             t: this.t.bind(this),
             ariaLabelKey: 'mermaidThemeLabel',
-            optionsProvider: (t) => TMMermaidThemes.list().map((id) => ({ value: id, label: t('mermaidTheme_' + id.replace(/-/g, '_')) })),
+            optionsProvider: (t) => TMMermaidThemes.list().map((id) => ({
+              value: id,
+              label: t('mermaidTheme_' + id.replace(/-/g, '_')),
+              swatches: TMMermaidThemes.swatches(id, !!this.isDark),
+            })),
             onChange: (v) => { this.settings.mermaidTheme = v; },
           });
         }

@@ -3239,6 +3239,8 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .mermaid-theme-btn:focus-visible,
 .mermaid-theme-item:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
 .mermaid-theme-menu {
+  max-height: 60vh;
+  overflow-y: auto;
   position: fixed;
   z-index: 10000;
   min-width: 190px;
@@ -3274,8 +3276,9 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   height: 12px;
   margin-right: -3px;
   border-radius: 50%;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--text-secondary);
 }
+.mermaid-theme-item:focus-visible { position: relative; z-index: 1; }
 
 /* Alert / Notice Boxes */
 .alert {
@@ -7748,6 +7751,42 @@ select option {
   background: var(--bg-hover);
   color: var(--accent-color);
   border-left-color: var(--accent-color);
+}
+/* 带色板的选项 / 当前值：3-4 个小色块，1px 边框用 --text-secondary 保证浅色块在底色上可见（>=3:1） */
+.select-component-swatches {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.select-component-swatches i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid var(--text-secondary);
+  box-sizing: border-box;
+}
+.select-component-item-swatched {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.select-component-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.select-component-value-swatches {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.select-component-has-swatches .select-component-input {
+  padding-left: 66px;
+}
+.settings-row .select-component-has-swatches,
+.settings-row .select-component-has-swatches .select-component-input {
+  max-width: 220px;
 }
 .select-component-item-selected {
   font-weight: 600;

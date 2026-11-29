@@ -11,7 +11,7 @@ test('contrastRatio: WCAG reference values', () => {
 });
 
 test('every theme variant passes the WCAG AA audit (text 4.5, non-text 3.0)', () => {
-  assert.deepStrictEqual(T.list(), ['classic', 'neutral', 'forest', 'ocean', 'high-contrast']);
+  assert.deepStrictEqual(T.list(), ['classic', 'neutral', 'forest', 'ocean', 'high-contrast', 'redux', 'vampire', 'solar', 'arctic', 'sunset', 'sakura', 'terminal', 'lavender']);
   const failures = [];
   for (const id of T.list()) {
     for (const dark of [false, true]) {
@@ -23,6 +23,27 @@ test('every theme variant passes the WCAG AA audit (text 4.5, non-text 3.0)', ()
     }
   }
   assert.deepStrictEqual(failures, []);
+});
+
+test('swatches: 3-4 valid distinct #rrggbb colors for every theme in both modes', () => {
+  for (const id of T.list()) {
+    for (const dark of [false, true]) {
+      const s = T.swatches(id, dark);
+      assert.ok(Array.isArray(s) && s.length >= 3 && s.length <= 4, id + ' swatch count ' + s.length);
+      for (const c of s) assert.ok(/^#[0-9a-f]{6}$/i.test(c), id + ' bad color ' + c);
+      assert.ok(new Set(s).size > 1, id + '/' + (dark ? 'dark' : 'light') + ' swatches all identical');
+    }
+  }
+});
+
+test('all theme colors are 6-digit hex', () => {
+  for (const id of T.list()) {
+    for (const dark of [false, true]) {
+      for (const [k, v] of Object.entries(T.resolve(id, dark).themeVariables)) {
+        assert.ok(/^#[0-9a-f]{6}$/i.test(v), id + ' ' + k + '=' + v);
+      }
+    }
+  }
 });
 
 test('resolve: unknown id falls back to classic, theme is always base', () => {
