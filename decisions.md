@@ -56,7 +56,7 @@ First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See
 - **Why:** One consistent default for the fork.
 
 ### 10. Mermaid color themes
-- **Decision:** A Settings dropdown (Classic / Neutral / Forest / Ocean / High contrast) plus a palette button on each diagram. It is one global choice. Exports use the chosen theme's light, paper-safe variant that meets WCAG AA.
+- **Decision:** A Settings dropdown (13 palettes; the owner later asked for 8 more: Redux, Vampire, Solar, Arctic, Sunset, Sakura, Terminal, Lavender, with color chips shown in every picker) plus a palette button on each diagram. It is one global choice. Exports use the chosen theme's light, paper-safe variant that meets WCAG AA.
 - **Why:** Easy to find, no per-diagram state to save, and dark colors print badly.
 
 ### 11. Conflict resolution (keep both sides)
@@ -71,6 +71,18 @@ First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See
 ### 13. Project skill for syncing
 - **Decision:** Add `.claude/skills/upstream-sync` to describe the manual sync steps.
 - **Why:** Conflicts need a human, so the steps should be written down and repeatable.
+
+### 14. Upstream is pull-only; the fork goes its own way
+- **Decision:** Never send anything to `origin` (no push, PR, issue, tag or release). Pull from it only when the owner asks for an update. The daily sync workflow stays on (it only writes to the fork). The rule is in `AGENTS.md` and `CLAUDE.md`, and the local `origin` push URL is set to `DISABLED-origin-is-pull-only` so a push fails.
+- **Why:** The owner does not want to wait on upstream and wants to develop independently, while still taking upstream fixes when useful.
+
+### 15. In-app auto-update stays off
+- **Decision:** Keep auto-update off; users download from the fork's Releases page. A fork-owned updater (own signing key, `latest.json` on GitHub Releases, no extra server) can be a later round.
+- **Why:** Finish this round first; an own key must be stored safely, and losing it breaks in-app updates for good.
+
+### 16. Workflow skill: update → release → install
+- **Decision:** Add `.claude/skills/update-release-install` that chains `upstream-sync`, `fork-release` and a silent install on the owner's machine, with all questions asked once at the start.
+- **Why:** The owner asked for one repeatable workflow.
 
 ## Known risks and open items
 

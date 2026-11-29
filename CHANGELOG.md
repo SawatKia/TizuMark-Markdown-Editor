@@ -7,7 +7,7 @@ Upstream's own release history is on the [original project's Releases page](http
 ## [1.4.0] - 2026-11-29
 
 - Synced with upstream v1.2.5 to v1.2.7 (96 commits): multi-window tab tear-off, contrast fixes, 4-state alignment setting, PDF bookmarks and printed TOC page, code-block folding in source mode.
-- New Mermaid color themes (Classic, Neutral, Forest, Ocean, High contrast), picked in Settings or with a palette button on each diagram. WCAG AA in light and dark; exports use a paper-safe light variant.
+- 13 new Mermaid color themes (Classic, Neutral, Forest, Ocean, High contrast, Redux, Vampire, Solar, Arctic, Sunset, Sakura, Terminal, Lavender) with color chips in every picker, picked in Settings or with a palette button on each diagram. WCAG AA in light and dark; exports use a paper-safe light variant.
 - Image load errors show the reason and a "copy for AI" button; relative image paths fall back to parent folders.
 - HTML `<figure>` / `<figcaption>` styling.
 - Files panel: sort by size, symlinked and junction folders shown as folders, folders no longer dropped when a directory is too large.
