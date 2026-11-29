@@ -471,12 +471,11 @@
       _restoreMermaidPreviewConfig() {
         if (typeof mermaid === 'undefined') return;
         try {
-          mermaid.initialize({
+          mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, document.documentElement.getAttribute('data-theme') === 'dark', {
             startOnLoad: false,
-            theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default',
             securityLevel: 'strict',
             fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif',
-          });
+          }));
         } catch (e) { console.error('[export] mermaid 预览配置还原失败:', e); }
       },
       // 图表亮色重绘（导出物一律亮色的最后一块拼图）：预览里的 mermaid SVG 颜色是按
@@ -488,7 +487,9 @@
         const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
         if (typeof mermaid === 'undefined' || !mermaidContainers.length) return;
         this._lightMermaidTouched = true;
-        mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', fontFamily: fontFamily || '-apple-system, sans-serif', themeVariables: { fontSize: '14px' } });
+        // Exports use the light (paper-safe) variant of the chosen theme; the preview button must not leak
+        clone.querySelectorAll('.mermaid-theme-btn').forEach(el => el.remove());
+        mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, false, { startOnLoad: false, securityLevel: 'loose', fontFamily: fontFamily || '-apple-system, sans-serif', themeVariables: { fontSize: '14px' } }));
         for (let i = 0; i < mermaidContainers.length; i++) {
           const code = (mermaidContainers[i].getAttribute('data-code') || mermaidContainers[i].textContent || '').trim();
           if (!code) continue;
@@ -836,8 +837,10 @@
           // 嵌暗色图表。上下文内 DOM 已是 light，这里自然得 'default'（亮色）。
           // mermaid.initialize 失败不致命：下方 mermaid.render 有独立 try/catch，且初始化异常不应阻断导出
           this._lightMermaidTouched = true;
-          try { mermaid.initialize({ startOnLoad: false, theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default', securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } }); } catch (e) { console.error('[export] mermaid.initialize 失败（不影响导出）:', e); }
+          // Light variant of the chosen theme (Word is paper)
+          try { mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, false, { startOnLoad: false, securityLevel: 'loose', fontFamily: ff, themeVariables: { fontSize: '14px' } })); } catch (e) { console.error('[export] mermaid.initialize 失败（不影响导出）:', e); }
         }
+        clone.querySelectorAll('.mermaid-theme-btn').forEach(el => el.remove());
         const mermaidContainers = Array.from(clone.querySelectorAll('.mermaid-container'));
         for (let mi = 0; mi < mermaidContainers.length; mi++) {
           const container = mermaidContainers[mi];
@@ -1028,7 +1031,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
 
-          clone.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           // 摘掉 KaTeX 的 MathML 副本（不依赖 clip-path 隐藏，详见 _stripKatexMathml）
@@ -1412,7 +1415,7 @@
           clone.style.overflow = '';
           clone.style.height = '';
   
-          clone.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          clone.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
           const abbrData = clone.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
   
@@ -1548,7 +1551,7 @@
             try {
               const minimal = document.createElement('div');
               minimal.innerHTML = this.preview ? this.preview.innerHTML : '';
-              minimal.querySelectorAll('script,style,link').forEach((el) => el.remove());
+              minimal.querySelectorAll('script,style,link,.mermaid-theme-btn').forEach((el) => el.remove());
               const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' +
                 minimal.innerHTML + '</body></html>';
               const buf = await this._convertHtmlToDocxBuffer(html);
@@ -1651,7 +1654,7 @@
 
           // ---- 1) 离屏宿主：在本文档内，样式与阅读模式同源，用于度量与图片内联 ----
           const source = this.preview.cloneNode(true);
-          source.querySelectorAll('.copy-btn').forEach(el => el.remove());
+          source.querySelectorAll('.copy-btn, .mermaid-theme-btn').forEach(el => el.remove());
           const abbrData = source.querySelector('#abbr-data');
           if (abbrData) abbrData.remove();
           this._stripKatexMathml(source);
@@ -2136,7 +2139,7 @@
       // PrintToPdf 与回退系统打印两条路径共用，避免口径分叉。
       async _preparePdfClone() {
         const clone = this.preview.cloneNode(true);
-        clone.querySelectorAll('.copy-btn, #abbr-data').forEach(el => el.remove());
+        clone.querySelectorAll('.copy-btn, .mermaid-theme-btn, #abbr-data').forEach(el => el.remove());
         // 摘掉 KaTeX 的 MathML 副本：打印管线一旦不认 clip-path，它就会平铺成第二份公式文本
         this._stripKatexMathml(clone);
         await this._inlineImagesForExport(clone, this.activeTab.filePath);

@@ -27,6 +27,7 @@ const KNOWN_GLOBALS = new Set([
   'WordCount',
   'FindReplace',
   'PreviewPost',
+  'TMMermaidThemes',
   'PreviewWindow',
   'TauriApi',
   'ImageProcessor', // P1-1 新增：processImages 抽离为纯模块

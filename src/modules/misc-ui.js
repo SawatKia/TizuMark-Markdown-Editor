@@ -19,7 +19,142 @@
           this.preview.scrollTo({ top: 0, behavior: 'auto' });
         });
       },
+      // Mermaid color-theme popover. One document-level capture listener serves the preview and
+      // WYSIWYG widgets: it runs before #preview's own click handler, so the lightbox never opens.
+      initMermaidThemeMenu() {
+        if (this._mermaidThemeMenuInit) return;
+        this._mermaidThemeMenuInit = true;
+        document.addEventListener('click', (e) => {
+          const t = e.target;
+          const btn = t && t.closest ? t.closest('.mermaid-theme-btn') : null;
+          if (btn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const open = this._mermaidThemeMenu && this._mermaidThemeMenu.btn === btn;
+            this.closeMermaidThemeMenu();
+            if (!open) this.openMermaidThemeMenu(btn);
+            return;
+          }
+          const menu = this._mermaidThemeMenu;
+          if (!menu) return;
+          const item = t && t.closest ? t.closest('.mermaid-theme-item') : null;
+          if (item && menu.el.contains(item)) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.closeMermaidThemeMenu();
+            this.setMermaidTheme(item.getAttribute('data-theme-id'));
+            return;
+          }
+          if (!menu.el.contains(t)) this.closeMermaidThemeMenu();
+        }, true);
+        // Keep the WYSIWYG mask from treating the press as a click-to-edit
+        document.addEventListener('mousedown', (e) => {
+          const t = e.target;
+          if (t && t.closest && t.closest('.mermaid-theme-btn, .mermaid-theme-menu')) {
+            e.stopPropagation();
+            if (t.closest('.mermaid-theme-btn')) e.preventDefault();
+          }
+        }, true);
+        document.addEventListener('keydown', (e) => {
+          const menu = this._mermaidThemeMenu;
+          if (!menu) return;
+          const items = Array.from(menu.el.querySelectorAll('.mermaid-theme-item'));
+          const idx = items.indexOf(document.activeElement);
+          let next = -1;
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            const btn = menu.btn;
+            this.closeMermaidThemeMenu();
+            if (btn && btn.isConnected) btn.focus();
+            return;
+          }
+          if (e.key === 'ArrowDown') next = (idx + 1) % items.length;
+          else if (e.key === 'ArrowUp') next = (idx - 1 + items.length) % items.length;
+          else if (e.key === 'Home') next = 0;
+          else if (e.key === 'End') next = items.length - 1;
+          else if (e.key === 'Tab') { this.closeMermaidThemeMenu(); return; }
+          if (next >= 0) {
+            e.preventDefault();
+            items.forEach((it, i) => { it.tabIndex = i === next ? 0 : -1; });
+            items[next].focus();
+          }
+        }, true);
+      },
+      openMermaidThemeMenu(btn) {
+        const T = typeof TMMermaidThemes !== 'undefined' ? TMMermaidThemes : null;
+        if (!T) return;
+        const cur = this.settings.mermaidTheme || 'classic';
+        const menu = document.createElement('div');
+        menu.className = 'mermaid-theme-menu';
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', this.t('mermaidThemeMenuTitle'));
+        const title = document.createElement('div');
+        title.className = 'mermaid-theme-menu-title';
+        title.textContent = this.t('mermaidThemeMenuTitle');
+        menu.appendChild(title);
+        for (const id of T.list()) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'mermaid-theme-item';
+          item.setAttribute('role', 'menuitemradio');
+          item.setAttribute('aria-checked', id === cur ? 'true' : 'false');
+          item.setAttribute('data-theme-id', id);
+          item.tabIndex = id === cur ? 0 : -1;
+          const sw = document.createElement('span');
+          sw.className = 'mermaid-theme-swatches';
+          sw.setAttribute('aria-hidden', 'true');
+          T.swatches(id, this.isDark).forEach((c) => {
+            const i = document.createElement('i');
+            i.style.background = c;
+            sw.appendChild(i);
+          });
+          const name = document.createElement('span');
+          name.textContent = this.t('mermaidTheme_' + id.replace(/-/g, '_'));
+          item.appendChild(sw);
+          item.appendChild(name);
+          menu.appendChild(item);
+        }
+        document.body.appendChild(menu);
+        const r = btn.getBoundingClientRect();
+        const mw = menu.offsetWidth || 200;
+        const mh = menu.offsetHeight || 220;
+        const vw = window.innerWidth || 1024, vh = window.innerHeight || 768;
+        menu.style.left = Math.max(4, Math.min(r.right - mw, vw - mw - 4)) + 'px';
+        menu.style.top = Math.max(4, Math.min(r.bottom + 4, vh - mh - 4)) + 'px';
+        btn.setAttribute('aria-expanded', 'true');
+        this._mermaidThemeMenu = { el: menu, btn };
+        const focusEl = menu.querySelector('.mermaid-theme-item[tabindex="0"]') || menu.querySelector('.mermaid-theme-item');
+        if (focusEl) focusEl.focus();
+      },
+      closeMermaidThemeMenu() {
+        const m = this._mermaidThemeMenu;
+        if (!m) return;
+        this._mermaidThemeMenu = null;
+        if (m.btn) m.btn.removeAttribute('aria-expanded');
+        if (m.el && m.el.parentNode) m.el.parentNode.removeChild(m.el);
+      },
+      // Same effect as changing the Settings dropdown: one global setting, saved at once.
+      setMermaidTheme(id) {
+        const T = typeof TMMermaidThemes !== 'undefined' ? TMMermaidThemes : null;
+        if (!T || !T.list().includes(id) || id === this.settings.mermaidTheme) return Promise.resolve();
+        this.settings.mermaidTheme = id;
+        // An open Settings dialog keeps its snapshot: advance it so Cancel does not revert this pick
+        if (this._settingsSnapshot) this._settingsSnapshot.mermaidTheme = id;
+        if (this._selects && this._selects.mermaidTheme) this._selects.mermaidTheme.setValue(id, true);
+        this._appliedMermaidTheme = id;
+        try { // persist only this key so unapplied Settings-dialog edits are not saved by accident
+          const raw = localStorage.getItem('tizumark-settings');
+          const stored = raw ? JSON.parse(raw) : {};
+          if (stored && typeof stored === 'object') {
+            stored.mermaidTheme = id;
+            localStorage.setItem('tizumark-settings', JSON.stringify(stored));
+          }
+        } catch (_) { /* persisting is best effort */ }
+        return this.rerenderMermaid();
+      },
       initExternalLinks() {
+        this.initMermaidThemeMenu();
         this.preview.addEventListener('click', async (e) => {
           const img = e.target.closest('img');
           if (img && img.src) {

@@ -3211,6 +3211,72 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   height: auto;
 }
 
+/* Mermaid theme palette button (preview + WYSIWYG): shown on hover / keyboard focus */
+.mermaid-container { position: relative; }
+.mermaid-theme-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.mermaid-container:hover .mermaid-theme-btn,
+.mermaid-container:focus-within .mermaid-theme-btn,
+.mermaid-theme-btn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .mermaid-theme-btn { opacity: 1; } }
+.mermaid-theme-btn:hover { background: var(--bg-hover-strong); }
+.mermaid-theme-btn:focus-visible,
+.mermaid-theme-item:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+.mermaid-theme-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 190px;
+  padding: 6px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}
+.mermaid-theme-menu-title { padding: 4px 8px 6px; font-weight: 600; }
+.mermaid-theme-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mermaid-theme-item:hover { background: var(--bg-hover-strong); }
+.mermaid-theme-item[aria-checked="true"] { background: var(--accent-muted); font-weight: 600; }
+.mermaid-theme-item[aria-checked="true"]::after { content: "¹3"; margin-left: auto; }
+.mermaid-theme-swatches { display: inline-flex; flex: none; }
+.mermaid-theme-swatches i {
+  width: 12px;
+  height: 12px;
+  margin-right: -3px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+}
+
 /* Alert / Notice Boxes */
 .alert {
   border-radius: 10px;

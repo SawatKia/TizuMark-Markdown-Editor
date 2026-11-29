@@ -8,7 +8,7 @@
 
   const mixin = {
       t(key, params = {}) {
-        const lang = (this.settings && I18N[this.settings.language]) ? this.settings.language : 'zh';
+        const lang = (this.settings && I18N[this.settings.language]) ? this.settings.language : 'en';
         let text = I18N[lang] ? I18N[lang][key] : undefined;
         if (text === undefined) {
           text = (I18N.en && I18N.en[key] !== undefined) ? I18N.en[key] : ((I18N.zh && I18N.zh[key]) || key);
@@ -145,6 +145,9 @@
         setRowLabel('set-mermaid-auto-style', t('mermaidAutoStyle'));
         const masHint = document.querySelector('#setting-mermaid-auto-style-hint .hint-text');
         if (masHint) masHint.textContent = t('mermaidAutoStyleHint');
+        setRowLabel('set-mermaid-theme', t('mermaidThemeLabel'));
+        const mthHint = document.querySelector('#setting-mermaid-theme-hint .hint-text');
+        if (mthHint) mthHint.textContent = t('mermaidThemeHint');
         setRowLabel('set-show-tray-icon', t('showTrayIcon'));
         setRowLabel('set-show-all-files-label', t('showAllFiles'));
         setRowLabel('set-image-store-mode-label', t('imageSettingLabel'));

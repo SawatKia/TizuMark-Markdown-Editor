@@ -103,7 +103,10 @@ test('PDF 导出：打印态切内联 color-scheme=light，结束后还原 + mer
     assert.ok(w.mermaid.lastInit, 'mermaid 未被重初始化（图表亮色重绘缺失）');
     assert.strictEqual(w.mermaid.lastInit.securityLevel, 'strict',
       '导出后 mermaid 预览配置未还原为 strict（导出用 loose 是例外，预览必须 strict）');
-    assert.strictEqual(w.mermaid.lastInit.theme, 'dark',
+    // Preview config is now theme-variable based: base theme + the DARK variant of the chosen color theme
+    assert.strictEqual(w.mermaid.lastInit.theme, 'base');
+    assert.strictEqual(w.mermaid.lastInit.themeVariables.background,
+      w.TMMermaidThemes.resolve('classic', true).themeVariables.background,
       '导出后 mermaid 预览主题未按实际 DOM 主题还原（否则暗色模式下导出完 PDF 预览里新图表变亮色）');
     assert.strictEqual(w.document.getElementById('tm-export-overlay'), null, '遮罩未移除');
     delete w.mermaid;

@@ -82,8 +82,8 @@ test('i18n: t() en/es 缺键回退 zh，未知键返回键名', async () => {
   try {
     ed.settings.language = 'en';
     assert.strictEqual(ed.t('__no_such_key__'), '__no_such_key__', '未知键应原样返回');
-    ed.settings.language = 'fr'; // 未知语言一律按 zh
-    assert.strictEqual(ed.t('file'), '文件', '未知语言应按 zh 处理');
+    ed.settings.language = 'fr'; // unknown language falls back to en (owner decision)
+    assert.strictEqual(ed.t('file'), 'File', '未知语言应按 en 处理');
   } finally { cleanup(w); }
 });
 

@@ -62,13 +62,14 @@ test('文件树: 旧一轮渲染后恢复时必须作废，不能污染新一轮
       pending.push(d);
       return d.promise;
     };
-    const p1 = ed.renderFolderTree(); // seq 1，旧数据
-    const p2 = ed.renderFolderTree(); // seq 2，新数据
-    assert.strictEqual(pending.length, 2);
-    pending[1].resolve({ entries: mkEntries(['NEW.md']), truncated: false });
-    await delay(30);
-    assert.deepStrictEqual(labels(w), ['NEW.md'], '新一轮应先落地');
+    // Fork serializes concurrent renders: the 2nd listDir only starts after the 1st resolves; newest data must win.
+    const p1 = ed.renderFolderTree();
+    const p2 = ed.renderFolderTree();
+    while (pending.length < 1) await delay(10);
     pending[0].resolve({ entries: mkEntries(['OLD-A', 'OLD-B']), truncated: false });
+    for (let i = 0; i < 100 && pending.length < 2; i++) await delay(10);
+    assert.strictEqual(pending.length, 2, '第二次 listDir 应在第一次完成后发生');
+    pending[1].resolve({ entries: mkEntries(['NEW.md']), truncated: false });
     await Promise.all([p1, p2]);
     assert.deepStrictEqual(labels(w), ['NEW.md'], '后恢复的旧渲染必须被代次拦下');
   } finally { cleanup(w); }

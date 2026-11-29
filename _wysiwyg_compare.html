@@ -1560,7 +1560,7 @@
         await window.PreviewPost.processMermaid(reading, { isDark: false, mermaidCache: new Map() });
         await sleep(300);
       }
-      readingSvgs = reading.querySelectorAll('.mermaid-container svg').length;
+      readingSvgs = reading.querySelectorAll('.mermaid-container svg:not(.mermaid-theme-btn svg)').length;
       readingContainers = reading.querySelectorAll('.mermaid-container').length;
     } catch (_) {}
 

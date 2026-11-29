@@ -366,22 +366,57 @@ function autoStyleMermaid(code, enabled) {
 // 串行后各调用按序完成，互不干扰。
 let mermaidRunQueue = Promise.resolve();
 
+// Theme module lookup: browser global, or require() under node tests.
+function getMermaidThemes() {
+  if (typeof TMMermaidThemes !== 'undefined') return TMMermaidThemes;
+  try { if (typeof require === 'function') return require('./mermaid-themes.js'); } catch (_) { /* optional */ }
+  return null;
+}
+
+// Cache key includes dark/light, theme id and auto-style so a switch never reuses stale SVG.
+function mermaidCacheKey(isDark, themeId, autoStyle, code) {
+  return (isDark ? 'dark' : 'light') + ':' + (themeId || 'classic') + (autoStyle ? '+s' : '') + '::' + code;
+}
+
+// Options for mermaid.initialize: base theme + chosen color theme variables.
+function mermaidThemeInit(themeId, isDark, extra) {
+  const T = getMermaidThemes();
+  if (!T) return Object.assign({ theme: isDark ? 'dark' : 'default' }, extra || {});
+  return T.initOptions(themeId, isDark, extra);
+}
+
+const MERMAID_PALETTE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.2 0-1.1.9-2 2-2h2.3A3.7 3.7 0 0 0 21 11c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/></svg>';
+
+// Palette button on a rendered diagram. Added AFTER caching so cached HTML never contains it.
+function addMermaidThemeButton(container, t) {
+  if (!container || container.querySelector('.mermaid-theme-btn') || !container.querySelector('svg')) return;
+  const label = (typeof t === 'function' && t('mermaidThemeBtn')) || 'Diagram color theme';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mermaid-theme-btn';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.title = label;
+  btn.innerHTML = MERMAID_PALETTE_ICON;
+  container.appendChild(btn);
+}
+
 async function processMermaid(preview, opts) {
   const { isDark, mermaidCache } = opts;
   const autoStyle = opts.mermaidAutoStyle !== false;
+  const themeId = opts.mermaidTheme || 'classic';
   if (typeof mermaid === 'undefined') return;
 
   const blocks = Array.from(preview.querySelectorAll('code.language-mermaid'));
   if (blocks.length === 0) return;
 
-  const themeKey = isDark ? 'dark' : 'light';
   const toRender = []; // cache miss：需调 mermaid.run 的容器
 
   blocks.forEach((block, index) => {
     const pre = block.parentElement;
     const sourceLine = block.dataset.sourceLine;
     const code = block.textContent;
-    const cacheKey = themeKey + (autoStyle ? '+s' : '') + '::' + code;
+    const cacheKey = mermaidCacheKey(isDark, themeId, autoStyle, code);
 
     const container = document.createElement('div');
     container.className = 'mermaid-container';
@@ -399,19 +434,19 @@ async function processMermaid(preview, opts) {
       toRender.push({ container, cacheKey });
     }
     pre.replaceWith(container);
+    if (cached) addMermaidThemeButton(container, opts.t);
   });
 
   // 只渲染未命中的（命中复用的不再跑 mermaid.run，避免 "already rendered" 报错）
   if (toRender.length === 0) return;
 
   const runStep = async () => {
-    mermaid.initialize({
+    mermaid.initialize(mermaidThemeInit(themeId, isDark, {
       startOnLoad: false,
-      theme: isDark ? 'dark' : 'default',
       // strict：转义图内嵌 HTML 标签/click 事件（loose 允许 <img onerror> 在预览执行，XSS 面）
       securityLevel: 'strict',
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif',
-    });
+    }));
     try {
       await mermaid.run({ nodes: toRender.map(x => x.container) });
     } catch (e) {
@@ -426,6 +461,7 @@ async function processMermaid(preview, opts) {
         }
       }
     }
+    for (const { container } of toRender) addMermaidThemeButton(container, opts.t);
   };
   // 串行执行（原因见文件内 mermaidRunQueue 注释）；队列本身吞掉错误，不让单个
   // processMermaid 的失败阻塞后续调用
@@ -503,6 +539,7 @@ if (typeof window !== 'undefined' && typeof module === 'undefined') {
   window.PreviewPost = {
     processEmojiShortcodes, processMath, processAbbreviations,
     processHeadings, processMermaid, addCopyButtons, getRawCodeText, autoStyleMermaid,
+    mermaidCacheKey, mermaidThemeInit, addMermaidThemeButton,
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
@@ -510,5 +547,6 @@ if (typeof module !== 'undefined' && module.exports) {
     processEmojiShortcodes, processMath, processAbbreviations,
     processHeadings, processMermaid, addCopyButtons, EMOJI_MAP,
     protectUnpairedDollar, getRawCodeText, autoStyleMermaid, extractFlowchartNodeIds,
+    MERMAID_AUTO_PALETTE, mermaidCacheKey, mermaidThemeInit, addMermaidThemeButton,
   };
 }

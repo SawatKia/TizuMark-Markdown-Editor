@@ -241,6 +241,7 @@
           headingToId: (s) => this.app.headingToId(s),
           mermaidCache: this.app._mermaidCache,
           mermaidAutoStyle: this.app.settings.mermaidAutoStyle !== false,
+          mermaidTheme: this.app.settings.mermaidTheme || 'classic',
         };
         RenderPost.processEmoji(this.app.preview);
         RenderPost.processMath(this.app.preview);

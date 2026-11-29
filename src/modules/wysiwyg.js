@@ -1683,6 +1683,7 @@
         headingToId: (s) => (this.headingToId ? this.headingToId(s) : String(s == null ? '' : s)),
         mermaidCache: this._mermaidCache,
         mermaidAutoStyle: this.settings.mermaidAutoStyle !== false,
+        mermaidTheme: this.settings.mermaidTheme || 'classic',
       };
       // 与阅读模式同 stage（RenderPost 共享管线，故障隔离 + 幂等，见其文件头注释）
       RenderPost.enableCheckboxes(node);
@@ -1777,6 +1778,7 @@
           headingToId: (s) => (this.headingToId ? this.headingToId(s) : String(s == null ? '' : s)),
           mermaidCache: this._mermaidCache,
           mermaidAutoStyle: this.settings.mermaidAutoStyle !== false,
+          mermaidTheme: this.settings.mermaidTheme || 'classic',
         }).then(() => {
           if (settled()) this._wysiwygRefreshAfterMaskChange();
         }).catch((e) => console.warn('[wysiwyg] Mermaid error:', e));

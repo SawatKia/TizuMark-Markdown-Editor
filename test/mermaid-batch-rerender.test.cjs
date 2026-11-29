@@ -159,11 +159,13 @@ test('WYSIWYG：切主题重渲染遮罩内图表（清 data-processed、回填�
     assert.ok(a.querySelector('svg.fake-theme-svg'), '应换成新主题渲染结果');
     assert.strictEqual(b.getAttribute('data-code'), 'graph RL; C-->D', 'data-code 不得被破坏');
     // initialize 必须用深色主题（与首次渲染同一安全等级，重渲染不降级）
-    assert.strictEqual(mermaid.lastInit.theme, 'dark', '深色主题应传 theme:dark');
+    // Theme is now base + DARK themeVariables of the chosen color theme
+    assert.strictEqual(mermaid.lastInit.theme, 'base');
+    assert.strictEqual(mermaid.lastInit.themeVariables.background, w.TMMermaidThemes.resolve('classic', true).themeVariables.background, '深色主题应传 dark 变量');
     assert.strictEqual(mermaid.lastInit.securityLevel, 'strict', 'securityLevel 不得降级为 loose');
     // 缓存回填：后续遮罩重建（打字/滚动）直接命中，不重复渲染
-    const cached = ed._mermaidCache.get('dark::graph LR; A-->B');
-    assert.ok(cached && cached.includes('fake-theme-svg'), '应回填 dark::源码 的缓存');
+    const cached = ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', true, 'graph LR; A-->B'));
+    assert.ok(cached && cached.includes('fake-theme-svg'), '应回填 dark 主题键的缓存');
   } finally { cleanup(w); }
 });
 
@@ -179,9 +181,10 @@ test('WYSIWYG：明亮主题重渲染传 theme:default，缓存键为 light::源
 
     await ed.rerenderMermaid();
 
-    assert.strictEqual(mermaid.lastInit.theme, 'default', '明亮主题应传 theme:default');
-    assert.ok(ed._mermaidCache.get('light::pie title 占比'), '缓存键应为 light::源码');
-    assert.strictEqual(ed._mermaidCache.get('dark::pie title 占比'), undefined, '不得写入错误主题的缓存');
+    assert.strictEqual(mermaid.lastInit.theme, 'base');
+    assert.strictEqual(mermaid.lastInit.themeVariables.background, w.TMMermaidThemes.resolve('classic', false).themeVariables.background, '明亮主题应传 light 变量');
+    assert.ok(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(false, 'classic', true, 'pie title 占比')), '缓存键应含 light + 主题 id');
+    assert.strictEqual(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', true, 'pie title 占比')), undefined, '不得写入错误主题的缓存');
   } finally { cleanup(w); }
 });
 
@@ -240,7 +243,8 @@ test('#preview 重渲染：securityLevel 与首次渲染一致为 strict（不�
     assert.ok(mermaid.lastInit, '应调用 mermaid.initialize');
     assert.strictEqual(mermaid.lastInit.securityLevel, 'strict',
       '#preview 重渲染不得降级为 loose（否则切主题后含 HTML 标签的图外观会变）');
-    assert.strictEqual(mermaid.lastInit.theme, 'dark', '深色主题应传 theme:dark');
+    assert.strictEqual(mermaid.lastInit.theme, 'base');
+    assert.strictEqual(mermaid.lastInit.themeVariables.background, w.TMMermaidThemes.resolve('classic', true).themeVariables.background, '深色主题应传 dark 变量');
   } finally { cleanup(w); }
 });
 

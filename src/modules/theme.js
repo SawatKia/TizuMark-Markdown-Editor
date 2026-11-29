@@ -152,16 +152,15 @@
         if (this._mermaidGeneration !== gen) return;
   
         try {
-          mermaid.initialize({
+          mermaid.initialize(PreviewPost.mermaidThemeInit(this.settings.mermaidTheme, this.isDark, {
             startOnLoad: false,
-            theme: this.isDark ? 'dark' : 'default',
             // 与首次渲染（preview-post.js）和 WYSIWYG 重渲染（_rerenderWysiwygMermaid）统一用
             // 'strict'：原先这里单独写成 'loose'，等于「切一次主题就换一套渲染规则」——
             // 含 HTML 标签的图在切主题后外观会变（宽松模式才解析标签）。导出路径（export.js）
             // 保持 'loose' 是另一回事：导出要的是完整保真，不参与预览一致性。
             securityLevel: 'strict',
             fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif',
-          });
+          }));
           // 主题切换重渲染全部图表。一次性 mermaid.run(全部节点) 是同步 CPU 密集任务
           // （layout 计算），图表多时阻塞主线程造成明显卡顿（含转圈动画被卡住）。
           // 分批渲染：每批【渲染前】先让出主线程一帧（保证转圈持续转动、不被阻塞），
@@ -182,6 +181,7 @@
               } catch (e) {
                 console.error('Mermaid re-render error:', e);
               }
+              batch.forEach((c) => PreviewPost.addMermaidThemeButton(c, (k) => this.t(k)));
             }
           } finally {
             if (showLoading) this._endPaneLoad();
@@ -212,26 +212,26 @@
         // 光标所在块是「源码态」（未挂遮罩），其中没有容器；其余块图表都在。
         // 视口外（虚拟模式）未挂遮罩的块同样查不到容器——缓存已清空，等它们挂载时
         // 会由 processMermaid 按新主题渲染，无需在此处理。
+        const autoStyle = this.settings.mermaidAutoStyle !== false;
+        const themeId = this.settings.mermaidTheme || 'classic';
         const prepared = [];
         for (const c of containers) {
           const code = c.getAttribute('data-code');
           if (!code) continue;
           c.removeAttribute('data-processed');
           c.innerHTML = '';
-          c.textContent = code;
+          c.textContent = PreviewPost.autoStyleMermaid(code, autoStyle);
           prepared.push({ el: c, code });
         }
         if (prepared.length === 0) return false;
 
-        const themeKey = this.isDark ? 'dark' : 'light';
         try {
-          mermaid.initialize({
+          mermaid.initialize(PreviewPost.mermaidThemeInit(themeId, this.isDark, {
             startOnLoad: false,
-            theme: this.isDark ? 'dark' : 'default',
             // 与首次渲染（PreviewPost.processMermaid）同一安全等级：重渲染不降级
             securityLevel: 'strict',
             fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-preview').trim() || '-apple-system, sans-serif',
-          });
+          }));
         } catch (e) {
           console.error('Mermaid re-render error:', e);
           return true;
@@ -256,9 +256,11 @@
             if (this._mermaidCache) {
               for (const { el, code } of batch) {
                 if (el.isConnected && el.querySelector('svg')) {
-                  this._mermaidCache.set(themeKey + '::' + code, el.innerHTML);
+                  this._mermaidCache.set(PreviewPost.mermaidCacheKey(this.isDark, themeId, autoStyle, code), el.innerHTML);
                 }
               }
+              // Button goes in after caching so cached HTML stays clean
+              batch.forEach(({ el }) => PreviewPost.addMermaidThemeButton(el, (k) => this.t(k)));
             }
           }
         } finally {

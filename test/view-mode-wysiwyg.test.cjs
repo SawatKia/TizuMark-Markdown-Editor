@@ -3000,18 +3000,18 @@ test('S75 快捷插入面板补齐 14 个渲染器支持项（全进排序、默
     '_applySlashLayout 新用户未落 DEFAULT_SLASH_HIDDEN（新增项默认不启用失效）');
   // ④ app.js：12 个新动作（sup/sub 早已存在）全部接上
   const appCases = [
-    ['insert-dl', "this.insertBlock('术语\\n: 释义', 2)"],
-    ['insert-details', "this.insertBlock('<details>\\n<summary>点击展开</summary>\\n\\n内容\\n\\n</details>', 35)"],
-    ['insert-footnote', "this.insertBlock('[^1]: 脚注内容', 6)"],
+    ['insert-dl', "this._insertTpl('dl')"],
+    ['insert-details', "this._insertTpl('details')"],
+    ['insert-footnote', "this._insertTpl('footnote')"],
     ['insert-progress', "this.insertBlock('<progress value=\"70\" max=\"100\"></progress>', 17)"],
-    ['insert-center', "this.insertBlock('<center>\\n居中显示的文本\\n</center>', 9)"],
+    ['insert-center', "this._insertTpl('center')"],
     ['insert-u', "this.wrapSelection('<u>', '</u>')"],
     ['insert-ins', "this.wrapSelection('<ins>', '</ins>')"],
     ['insert-del', "this.wrapSelection('<del>', '</del>')"],
-    ['insert-figure', "this.insertBlock('<figure>\\n  <img src=\"图片地址\" alt=\"图片描述\">\\n  <figcaption>图注文字</figcaption>\\n</figure>', 21)"],
+    ['insert-figure', "this._insertTpl('figure')"],
     ['insert-kbd', "this.wrapSelection('<kbd>', '</kbd>')"],
-    ['insert-abbreviation', "this.wrapSelection('<abbr title=\"完整词\">', '</abbr>')"],
-    ['insert-ruby', "this.insertBlock('<ruby>文字<rt>拼音</rt></ruby>', 6)"],
+    ['insert-abbreviation', "this.wrapSelection('<abbr title=\"' + this.t('tpl_abbrTitle') + '\">', '</abbr>')"],
+    ['insert-ruby', "this._insertTpl('ruby')"],
   ];
   for (const [id, call] of appCases) {
     assert.ok(app.includes("case '" + id + "': " + call), 'app.js 缺 ' + id + ' 动作实现');
