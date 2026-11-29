@@ -4,6 +4,8 @@
 
 🌐 [简体中文](README.zh-CN.md) | **English** | [Español](README.es.md)
 
+> **About this fork.** This is a fork of [tizuio/TizuMark-Markdown-Editor](https://github.com/tizuio/TizuMark-Markdown-Editor) (the original project). We sync with upstream regularly and add our own features on top. Windows builds are on this fork's [Releases page](https://github.com/SawatKia/TizuMark-Markdown-Editor/releases). They are **unsigned**, and **in-app auto-update is off**: download new versions from Releases. See [CHANGELOG.md](CHANGELOG.md) for what changed in each round.
+
 <div align="center">
 
 ![TizuMark](icon.png)
@@ -43,7 +45,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 | Pain Point | The Usual Way | ✨ TizuMark |
 |---|---|---|
 | 🐢 **Too heavy** | Hundreds of MB RAM, multi-GB install, slow boot | **Rust engine. ~7MB installer, <50MB RAM, up in a second** |
-| 👯 **Split views** | Source on one side, render on the other — scroll and squint | **Live preview, WYSIWYG, editor/preview scroll auto-synced** |
+| 👯 **Split views** | Source on one side, render on the other — scroll and squint | **Reading, source, and live-preview modes; horizontal/vertical split + scroll sync, plus Typora-style WYSIWYG** |
 | 🌀 **Long docs** | Endless scrolling, can't find that one section | **Auto-generated outline from headings, one click to any chapter** |
 | 🧩 **Math & diagrams** | Install LaTeX, switch tools, export, paste, repeat | **Built-in KaTeX & Mermaid — math and diagrams render from code** |
 
@@ -54,18 +56,24 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 > TizuMark lands right in the sweet spot between heavyweight IDEs and barebones notepads — nailing the things writers care about most.
 
 - ⚡ **Blazing fast & lightweight**: Built on **Rust + Tauri v2** (native WebView), ~**7MB** installer, **<50MB** RAM, launches in under a second — 4/5 less memory than Electron apps.
-- 👁️ **Live WYSIWYG preview**: Write on the left, see it render on the right. Editor and preview scroll auto-synced — no window switching.
+- 👁️ **Live WYSIWYG preview**: Write directly on the rendered text, Typora-style — content stays formatted, and only the block under your cursor shows its source. Edit table cells in place, tick task checkboxes, and see syntax highlighting in code blocks — the editing state matches the rendered state pixel for pixel.
+- 🪟 **Horizontal / vertical split**: In source mode, flip the split direction with one click (double-click the divider or hit the button). Free-drag the split ratio and it's remembered; collapse either pane into an edge-docked semicircle handle to focus on source or output alone.
+- 🗔 **Multi-window**: Tear a tab off into a standalone editor window by dragging it out, right-clicking "Open in New Window / Move to New Window", or Ctrl+drag. Closing and exiting are coordinated across windows, and session restore still works.
 - 🧠 **Smart view per file type**: Markdown auto splits preview/edit; plain text & code open in a pure editor (no preview pane); images open read-only — each file gets the right view.
 - 🧭 **Smart outline navigation**: Auto-parses heading hierarchy, one click to any chapter. Never get lost in long docs.
 - 📐 **Built-in KaTeX math**: Inline formulas, display blocks, matrices, equation systems; supports `$…$` / `$$…$$` as well as LaTeX-style `\(…\)` / `\[…\]` delimiters — papers, notes, formulas all handled.
-- 📊 **Built-in Mermaid diagrams**: Flowcharts, sequence diagrams, Gantt charts, class diagrams, state diagrams… **draw with code, auto-adapts to light/dark theme**, with ELK auto-layout support.
-- 🖼️ **Paste-to-insert images**: Screenshots or drag-drop, auto-dedup via MD5. Store in `assets/` or inline as Base64. Relative paths resolve identically in preview and export.
-- 📤 **Multi-format export**: Standalone HTML (full styling, fully offline), high-res PNG long screenshot, PDF (system print dialog), and **Word DOCX** (math & diagrams rasterized, images auto-scaled to fit the page) — all preserve dark/light theme.
+- 📊 **Built-in Mermaid diagrams**: Flowcharts, sequence diagrams, Gantt charts, class diagrams, state diagrams… **draw with code, auto-adapts to light/dark theme**, with ELK auto-layout support. Unstyled flowcharts get readable colors automatically, and **Mermaid color themes** (Classic / Neutral / Forest / Ocean / High contrast) are one click away: pick one in Settings or use the palette button on any diagram. Every palette meets WCAG AA contrast in light and dark, and exports use the theme's paper-safe light variant.
+- 🖼️ **Paste-to-insert images**: Screenshots or drag-drop, auto-dedup via MD5. Store in `assets/` or inline as Base64. Supports Obsidian-style embeds `![[image path]]` (optional `|600` size). Relative paths resolve identically in preview and export, and fall back to parent folders when the image is not found next to the document.
+- 📤 **Multi-format export**: Standalone HTML (full styling, fully offline), high-res PNG long screenshot, PDF (one-click export with a print-dialog fallback on very old runtimes), and **Word DOCX** (math & diagrams rasterized, images auto-scaled to fit the page) — all preserve dark/light theme.
 - ⌨️ **Fully customizable shortcuts**: Every single shortcut can be rebound in `File → Keyboard Shortcuts` to match your muscle memory.
 - 📂 **Multi-tab + workspace**: Edit multiple files at once, drag-drop batch open, folder workspace with sidebar file tree, `.md` file association.
 - 🚀 **Huge-doc smooth preview**: Sliding-window + virtual rendering for documents with tens of thousands of lines — never lags. External file changes auto-detected with reload prompt.
 - 🎨 **Deep personalization**: Light / Dark / Follow System; 5 color schemes (Default / Sunset / Forest / Nord / Dusk); editor / preview / code-block fonts can use any system-installed font (fully enumerated, searchable), or import local `.ttf` / `.otf` / `.woff` / `.woff2` fonts.
-- 🌐 **Bilingual UI**: Chinese / English interface toggle at any time.
+- 🌐 **Chinese / English / Spanish UI**: Full multi-language interface, switchable any time in settings. The default language is English.
+- 🛟 **Autosave snapshots** *(fork)*: Snapshots are kept automatically. Preview a version before restoring it, and set a separate retention period for restored versions.
+- 🗂️ **Smarter files panel** *(fork)*: Refresh button, auto refresh when settings change, "show dot-folders" auto-detect, sort by size, symlinked / junction folders shown as folders, and folders are never dropped when a directory has too many files.
+- 🖼️ **Friendlier image errors** *(fork)*: When an image fails to load, the preview shows the reason and a "copy for AI" button with the details. HTML `<figure>` / `<figcaption>` blocks are styled.
+- ⌨️ **Shortcuts by physical key** *(fork)*: Shortcuts work on any input language. Image/diagram viewer zoom and pan are configurable in Shortcuts, and clicking outside a dialog closes it. The Insert key no longer switches to overwrite mode.
 - 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session.
 
 ---
@@ -76,25 +84,28 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 |---|---|---|
 | Full GFM syntax highlighting | Live scroll-synced preview | Standalone HTML (with full styling) |
 | 100+ language code highlighting | KaTeX math rendering | High-res long screenshot PNG |
-| Find & replace with regex | Mermaid flowcharts, sequences, Gantt, state | Export PDF (system print dialog) |
+| Find & replace with regex | Mermaid flowcharts, sequences, Gantt, state | Export PDF (one-click / print fallback) |
 | Cross-file search (`Ctrl+H`) | Emoji shortcodes (`:rocket:` → 🚀) | Dark / light theme preserved |
 | Collapsible format toolbar | Image viewer (drag-pan + scroll-zoom) | 100% offline |
 | Auto bracket & quote pairing | Adaptive image sizing | CJK Emoji support |
 | Image paste, auto-dedup (MD5) | Clickable task-list checkboxes | Custom image asset path |
 | Insert menu + "/" quick-insert (tables, callouts, TOC) | Auto width/height on image insert | Export Word DOCX (math & diagrams rasterized, images auto-scaled) |
+| Global alignment (justify / center / right) | Math rendering in outline labels | PDF bookmarks outline + in-document TOC page |
+| Obsidian `![[image]]` embeds | Mermaid color themes (palette button per diagram) | Exports use a paper-safe light theme |
+| Insert overwrite mode disabled | Image error reason + "copy for AI" | HTML `<figure>` / `<figcaption>` styling |
 
 | ⚡ Productivity | 🎨 Style | 🔧 Power |
 |---|---|---|
 | Outline sidebar — jump anywhere | Light / Dark / Follow System | CLI file opening |
 | Folder workspace (sidebar file tree) | Font size, line height, max width | File association: .md, .markdown |
 | Cross-file search (Ctrl+H) / file search (Ctrl+P by name or path) | Tab width, word wrap toggle | Recently opened files list |
-| Tab drag-to-reorder | Code block line numbers / auto-wrap | Unsaved-state markers + close prompt |
-| Drag & drop, batch file open | Fully rebindable shortcuts | System tray (hideable) + close behavior |
-| Free-drag split pane ratio | Import custom fonts (editor & preview separately) | Status bar word & char count |
+| Tab drag-to-reorder, right-click rename | Code block line numbers / auto-wrap | Unsaved-state markers + close prompt |
+| Drag & drop, batch file open | Fully rebindable shortcuts | System tray (hideable) + close behavior + global hotkey to bring the window back |
+| Horizontal/vertical split toggle, free-drag remembered ratio | Import custom fonts (editor & preview separately) | Status bar word & char count |
 | Find in preview (regex) + copy as HTML | 5 color schemes + font picker (all system fonts, searchable / import local) | External-change detection & reload prompt |
-| Soft line break toggle | Chinese / English UI toggle | |
-| Session restore (tabs & workspace) | Frameless custom window controls | |
-| | Silent update check on startup | |
+| Soft line break toggle | Chinese / English / Spanish UI toggle | `<br>` line breaks inside table cells |
+| Session restore (tabs & workspace) | Frameless custom window controls | Tear off tabs into standalone editor windows (multi-window) |
+| Autosave snapshots + preview before restore | Shortcuts work on any input language | Files panel: refresh, sort by size, dot-folder auto-detect |
 
 ---
 
@@ -138,11 +149,13 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 | macOS | 🔜 Planned |
 | Linux | 🔜 Planned |
 
-<b>Visit the release page to download:</b>
+<b>Download this fork (Windows, unsigned builds, no in-app auto-update):</b>
 
-<a href="https://github.com/tizuio/TizuMark-Markdown-Editor/releases"><img src="https://img.shields.io/badge/⬇_Download_from_GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="Download from GitHub"></a>
-&nbsp;&nbsp;
-<a href="https://gitee.com/tizu/TizuMark-Markdown-Editor/releases"><img src="https://img.shields.io/badge/⬇_Download_from_Gitee-C71D23?style=for-the-badge&logo=gitee&logoColor=white" alt="Download from Gitee"></a>
+<a href="https://github.com/SawatKia/TizuMark-Markdown-Editor/releases"><img src="https://img.shields.io/badge/⬇_Download_from_GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="Download from GitHub"></a>
+
+Original project releases: [GitHub](https://github.com/tizuio/TizuMark-Markdown-Editor/releases) · [Gitee](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases)
+
+Install and upgrade notes are on each Release page. Windows SmartScreen may warn on first run because the builds are unsigned: choose *More info → Run anyway* if you trust the source.
 
 > On first launch, the user guide opens automatically. You can also find it in `Help → User Guide` anytime.
 
@@ -163,15 +176,28 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 
 ### Build from Source
 
-```bash
-git clone https://github.com/tizuio/TizuMark-Markdown-Editor.git
-# Or via Gitee (China mirror):
-git clone https://gitee.com/tizu/TizuMark-Markdown-Editor.git
-cd tizu-mark
-npm install
+Prerequisites (Windows):
+
+- Node.js ≥ 22
+- Rust stable (MSVC target)
+- VS C++ build tools: if VS 2022 / VS 2026 (including Insiders) or Build Tools is already installed, any instance is reused, so you do not need to install anything extra. The script installs the minimal Build Tools set only when none is found.
+- WebView2 Runtime (included with Win10/11)
+
+```powershell
+git clone https://github.com/SawatKia/TizuMark-Markdown-Editor.git
+cd TizuMark-Markdown-Editor
+
+# One-time environment setup (reuses an existing VS MSVC, otherwise installs the minimal Build Tools + Rust + Node)
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-dev.ps1
+# After reopening the terminal, verify:
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-dev.ps1 -VerifyOnly
+
+npm ci
 npm run dev      # dev mode
 npm run build    # production build
 ```
+
+See `docs/DEV_SETUP.md` for details.
 
 ---
 
@@ -224,9 +250,9 @@ Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`, … — 7 extensions, auto split
 <details open>
 <summary><b>How do I report a bug or request a feature?</b></summary>
 
-- QQ Group: **1035294939** (Chinese community)
-- [GitHub Issues](https://github.com/tizuio/TizuMark-Markdown-Editor/issues)
-- [Gitee Issues](https://gitee.com/tizu/TizuMark-Markdown-Editor/issues)
+- This fork: [GitHub Issues](https://github.com/SawatKia/TizuMark-Markdown-Editor/issues)
+- Original project: [GitHub Issues](https://github.com/tizuio/TizuMark-Markdown-Editor/issues) · [Gitee Issues](https://gitee.com/tizu/TizuMark-Markdown-Editor/issues)
+- QQ Group: **1035294939** (Chinese community of the original project)
 </details>
 
 ---
@@ -273,7 +299,7 @@ Can't donate? No worries. A GitHub star, a shout-out to a friend, a "nice tool" 
 
 | Channel | Link |
 |---|---|
-| QQ Group | **1035294939** [@Join the group【Tizu交流群】](http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=G0xAh9l042apAmjy9MAKOI6pSMWhV5jI&authKey=hWwxCXRZkWorgQZtiBNeRE6L12Ow6CLSo9K9dWzSjDFNuIEfmnmLAWH1T3qooH40&noverify=0&group_code=1035294939)|
+| QQ Group | **1035294939** [Join the Tizu group](http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=G0xAh9l042apAmjy9MAKOI6pSMWhV5jI&authKey=hWwxCXRZkWorgQZtiBNeRE6L12Ow6CLSo9K9dWzSjDFNuIEfmnmLAWH1T3qooH40&noverify=0&group_code=1035294939)|
 | GitHub | [@tizuio](https://github.com/tizuio) |
 | Gitee | [@tizu](https://gitee.com/tizu) |
 

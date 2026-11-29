@@ -39,11 +39,44 @@ Record of the decisions made while setting up this fork, with the reason for eac
 - **Why:** The user asked for English. `check-version` still expects `README.en.md`, so it was kept.
 - **Note:** If upstream changes `README.md`, the next sync will conflict on that file. The conflict issue will flag it.
 
+## 2026-11-29
+
+First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See `changelog/v1.4.0.md`.
+
+### 7. Version after the merge: 1.4.0
+- **Decision:** Release as `1.4.0`, not a patch bump.
+- **Why:** New features (Mermaid color themes and others) count as a minor change under SemVer.
+
+### 8. README conflict: keep English, translate upstream's additions
+- **Decision:** Keep our English `README.md`. Translate upstream's new lines into English and add the fork's own features. Upstream's Chinese README goes to `README.zh-CN.md`. `README.en.md` is a copy of `README.md`.
+- **Why:** Decision 6 (English docs) still holds, and no upstream content should be lost.
+
+### 9. Default UI language stays English
+- **Decision:** Keep our English default. The fallback for an invalid language setting is also English now.
+- **Why:** One consistent default for the fork.
+
+### 10. Mermaid color themes
+- **Decision:** A Settings dropdown (Classic / Neutral / Forest / Ocean / High contrast) plus a palette button on each diagram. It is one global choice. Exports use the chosen theme's light, paper-safe variant that meets WCAG AA.
+- **Why:** Easy to find, no per-diagram state to save, and dark colors print badly.
+
+### 11. Conflict resolution (keep both sides)
+- **Decision:** Keep both sides for settings, styles, `index.html` buttons (refresh and locate file), `check-globals`, i18n shortcut labels and the test harness. DOCX export: upstream's hang fix plus our translated file-type label. PDF Mermaid: upstream's shared helper plus our auto colors, so HTML and PNG exports also get auto colors. Lock files and `update-windows-x86_64.json` come from upstream.
+- **Why:** Both sides changed different behavior in the same places. Nothing is dropped.
+- **Note:** `update-windows-x86_64.json` describes upstream 1.2.7. The updater is off in the fork (decision 2), so it has no effect.
+
+### 12. Test fixes after the merge
+- **Decision:** The file-tree concurrency test was adjusted to our serialized renderer (behavior kept: newest data wins, no duplicates). WYSIWYG test S75 was updated to the i18n insert-template form.
+- **Why:** The tests encoded details that changed on purpose. The behavior they protect is unchanged.
+
+### 13. Project skill for syncing
+- **Decision:** Add `.claude/skills/upstream-sync` to describe the manual sync steps.
+- **Why:** Conflicts need a human, so the steps should be written down and repeatable.
+
 ## Known risks and open items
 
 - **Secrets in `CLAUDE.md`:** It still contains the upstream signing password and private-key path in plain text. Since this repo is public, those lines should be removed. Not done yet, because editing that file needs the user's approval.
 - **Duplicate builds:** `.github/workflows/build-windows.yml` also runs on every push to `master`, so each sync can build twice. Not changed yet.
-- **First real sync not yet tested:** The no-op path was tested (run `40192273166`, success). The merge → build → release path runs for the first time when upstream has new commits.
+- **First real sync done manually (2026-11-29):** The no-op path was tested earlier (run `40192273166`, success). The first real sync (upstream 1.2.5 to 1.2.7, 96 commits) was done by hand in this round. Conflicts needed a human, as designed. The automated merge → build → release path has still not run on its own.
 - **Actions on forks:** Workflows must be enabled in the fork's Actions tab.
 
 ## How to undo

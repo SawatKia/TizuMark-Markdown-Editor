@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes of this fork, newest first. One detailed file per round lives in [changelog/](changelog/); see [changelog/README.md](changelog/README.md) for the format.
+
+Upstream's own release history is on the [original project's Releases page](https://github.com/tizuio/TizuMark-Markdown-Editor/releases). Versions follow [SemVer](https://semver.org/).
+
+## [1.4.0] - 2026-11-29
+
+- Synced with upstream v1.2.5 to v1.2.7 (96 commits): multi-window tab tear-off, contrast fixes, 4-state alignment setting, PDF bookmarks and printed TOC page, code-block folding in source mode.
+- New Mermaid color themes (Classic, Neutral, Forest, Ocean, High contrast), picked in Settings or with a palette button on each diagram. WCAG AA in light and dark; exports use a paper-safe light variant.
+- Image load errors show the reason and a "copy for AI" button; relative image paths fall back to parent folders.
+- HTML `<figure>` / `<figcaption>` styling.
+- Files panel: sort by size, symlinked and junction folders shown as folders, folders no longer dropped when a directory is too large.
+- README is fully English (upstream's Chinese README kept as `README.zh-CN.md`); new `upstream-sync` project skill.
+
+Details: [changelog/v1.4.0.md](changelog/v1.4.0.md)
+
+## [1.3.0] - 2026-10-25
+
+- First fork release, based on upstream about v1.2.4.
+- Autosave snapshots with preview before restore and separate retention for restored versions.
+- Files panel refresh button, auto refresh after settings change, dot-folder auto-detect.
+- Shortcuts match the physical key; image/diagram viewer zoom and pan are configurable.
+- Mermaid auto colors for unstyled flowcharts.
+- English default UI language; Insert key no longer enables overwrite mode; click outside a dialog to close it.
+
+Details: [changelog/v1.3.0.md](changelog/v1.3.0.md)
