@@ -15,7 +15,8 @@ Owner approved: release + install on this machine when done (fork only, never or
   ```
 - Add an **extensions system**; first extension shows a **color preview** next to hex colors: `# [■] hex`.
 
-## Design (proposed, waiting for owner's yes)
+## Design (approved by owner 2026-11-29)
+Owner add-on: A and B are **extensions** too (registered in `TMExtensions`, on by default, can be switched off in Settings → Extensions), not hard-wired into the app. Build C's registry first.
 ### A. Color by meaning (default on for diagrams without own styling)
 Replaces today's per-node pastel auto-style (`autoStyleMermaid`, src/modules/preview-post.js ~L306–363).
 1. Flowchart **with subgraphs** → each subgraph gets its own hue from a fixed categorical palette
@@ -55,11 +56,11 @@ Replaces today's per-node pastel auto-style (`autoStyleMermaid`, src/modules/pre
 - Visual: regenerate `scratchpad/shots13.cjs` screenshots with the owner's classDef example + a subgraph example.
 
 ## Checklist
-- [ ] 0. Owner confirms design A/B/C (Inbox thread "Upstream sync v1.2.7 + Mermaid themes + README + changelog")
-- [ ] 1. A: meaning colors + setting migration + tests
-- [ ] 2. B: readability guard + tests
-- [ ] 3. C: extensions registry + Settings section + tests
-- [ ] 4. C: color-preview extension + tests
+- [x] 0. Owner confirmed design A/B/C + v1.5.0; A and B become extensions (2026-11-29)
+- [ ] 1. C: extensions registry `TMExtensions` + Settings → Extensions section + tests (agent E1)
+- [ ] 2. C: `color-preview` extension + tests (agent E1)
+- [ ] 3. A: `mermaid-meaning-colors` extension (group/role colors, replaces auto-style; migrate `mermaidAutoStyle`) + tests (agent E2)
+- [ ] 4. B: `mermaid-readability-guard` extension + tests (agent E2)
 - [ ] 5. Screenshots → owner (Inbox)
 - [ ] 6. Docs: README feature lines, `changelog/v1.5.0.md`, `CHANGELOG.md`, decisions.md
 - [ ] 7. Bump `node scripts/bump-version.cjs 1.5.0` + `check-version`; merge to master (ff)
