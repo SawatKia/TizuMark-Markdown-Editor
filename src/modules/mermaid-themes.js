@@ -370,7 +370,83 @@
     return [v.primaryColor, v.secondaryColor, v.tertiaryColor, v.primaryBorderColor];
   }
 
-  const api = { list, resolve, initOptions, contrastRatio, audit, swatches };
+  // ---- Color helpers shared by the built-in mermaid extensions (meaning colors, readability guard) ----
+  const NAMED = {
+    white: '#ffffff', black: '#000000', red: '#ff0000', green: '#008000', blue: '#0000ff',
+    yellow: '#ffff00', gray: '#808080', grey: '#808080', orange: '#ffa500', purple: '#800080', pink: '#ffc0cb',
+  };
+
+  // '#rgb' | '#rrggbb' | basic CSS name -> '#rrggbb'; anything else (rgb(), alpha hex, none ...) -> null
+  function normalizeColor(c) {
+    if (typeof c !== 'string') return null;
+    const s = c.trim().toLowerCase();
+    if (NAMED[s]) return NAMED[s];
+    let m = /^#([0-9a-f]{3})$/.exec(s);
+    if (m) return '#' + m[1].split('').map((x) => x + x).join('');
+    m = /^#([0-9a-f]{6})$/.exec(s);
+    return m ? '#' + m[1] : null;
+  }
+
+  function _toHsl(hex) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+    const d = max - min;
+    let hh = 0, ss = 0;
+    if (d > 0) {
+      ss = d / (1 - Math.abs(2 * l - 1));
+      if (max === r) hh = ((g - b) / d) % 6;
+      else if (max === g) hh = (b - r) / d + 2;
+      else hh = (r - g) / d + 4;
+      hh *= 60; if (hh < 0) hh += 360;
+    }
+    return [hh, ss, l];
+  }
+  function _fromHsl(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+    const to = (v) => ('0' + Math.round(Math.max(0, Math.min(1, v + m)) * 255).toString(16)).slice(-2);
+    return '#' + to(r) + to(g) + to(b);
+  }
+
+  // Shift lightness (hue and saturation kept) until fg reaches `min` contrast against bg.
+  // Moves away from bg's lightness first; if that cannot reach min, tries the other direction.
+  function ensureContrast(fg, bg, min) {
+    const f = normalizeColor(fg), b = normalizeColor(bg);
+    if (!f || !b) return fg;
+    if (contrastRatio(f, b) >= min) return f;
+    const [h, s, l] = _toHsl(f);
+    const bgLight = _lum(b) > 0.18;
+    for (const dir of bgLight ? [-1, 1] : [1, -1]) {
+      for (let i = 1; i <= 50; i++) {
+        const nl = l + dir * i * 0.02;
+        if (nl < 0 || nl > 1) break;
+        const cand = _fromHsl(h, s, nl);
+        if (contrastRatio(cand, b) >= min) return cand;
+      }
+    }
+    return contrastRatio('#000000', b) >= contrastRatio('#ffffff', b) ? '#000000' : '#ffffff';
+  }
+
+  // '#111827' or '#ffffff', whichever reads better on bg
+  function bestText(bg) {
+    return contrastRatio('#111827', bg) >= contrastRatio('#ffffff', bg) ? '#111827' : '#ffffff';
+  }
+
+  // Linear blend of two #rrggbb colors (t = share of b)
+  function mix(a, b, t) {
+    const pa = a.replace('#', ''), pb = b.replace('#', '');
+    let out = '#';
+    for (let i = 0; i < 6; i += 2) {
+      const v = Math.round(parseInt(pa.slice(i, i + 2), 16) * (1 - t) + parseInt(pb.slice(i, i + 2), 16) * t);
+      out += ('0' + v.toString(16)).slice(-2);
+    }
+    return out;
+  }
+
+  const api = { list, resolve, initOptions, contrastRatio, audit, swatches, normalizeColor, ensureContrast, bestText, mix };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TMMermaidThemes = api;

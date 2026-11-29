@@ -39,6 +39,8 @@
       activate: def.activate,
       deactivate: def.deactivate,
       decorateDom: def.decorateDom,
+      transforms: def.transforms && typeof def.transforms === 'object' ? def.transforms : null,
+      order: typeof def.order === 'number' ? def.order : 0, // 仅影响 transform 的执行先后（同值按注册顺序）
     });
     return true;
   }
@@ -99,11 +101,35 @@
     }
   }
 
+  // 通用「值变换」钩子：按 order（同值按注册顺序）依次运行已激活且声明了 transforms[name] 的扩展。
+  // 某个扩展抛错或返回非字符串/空 → 沿用上一步的值（故障隔离）。
+  function transform(name, value, ctx) {
+    const chain = exts
+      .map((e, i) => ({ e, i }))
+      .filter(({ e }) => active.has(e.id) && e.transforms && typeof e.transforms[name] === 'function')
+      .sort((a, b) => (a.e.order - b.e.order) || (a.i - b.i));
+    let out = value;
+    for (const { e } of chain) {
+      try {
+        const r = e.transforms[name](out, ctx || {});
+        if (typeof r === 'string' && r) out = r;
+      } catch (err) {
+        try { console.error('[extensions] ' + e.id + '.transforms.' + name + ' failed:', err); } catch (_) { /* ignore */ }
+      }
+    }
+    return out;
+  }
+
+  // 已激活且带 transforms 的扩展 id（缓存键用：开关变化后旧缓存不会被误用）
+  function signature() {
+    return exts.filter((e) => active.has(e.id) && e.transforms).map((e) => e.id).join(',');
+  }
+
   function isActive(id) {
     return active.has(id);
   }
 
-  const api = { register, list, isOn, setOn, init, apply, decorateDom, isActive };
+  const api = { register, list, isOn, setOn, init, apply, decorateDom, isActive, transform, signature };
 
   // 内置扩展脚本可能先于本文件加载（harness 按文件名排序）：先入队，这里统一登记
   const queued = root.__tmExtQueue;

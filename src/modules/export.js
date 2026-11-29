@@ -494,7 +494,7 @@
           const code = (mermaidContainers[i].getAttribute('data-code') || mermaidContainers[i].textContent || '').trim();
           if (!code) continue;
           try {
-            const result = await mermaid.render(idPrefix + i, (typeof PreviewPost !== 'undefined' && PreviewPost.autoStyleMermaid) ? PreviewPost.autoStyleMermaid(code, this.settings.mermaidAutoStyle !== false) : code);
+            const result = await mermaid.render(idPrefix + i, (typeof PreviewPost !== 'undefined' && PreviewPost.transformMermaidSource) ? PreviewPost.transformMermaidSource(code, { isDark: false, themeId: this.settings.mermaidTheme || 'classic', forExport: true }) : code);
             const wrapper = document.createElement('div');
             wrapper.className = 'mermaid-container';
             wrapper.innerHTML = result.svg;
@@ -849,7 +849,7 @@
             try {
               const code = (container.getAttribute('data-code') || '').trim();
               if (code) {
-                const result = await mermaid.render('docx-mermaid-' + Date.now() + '-' + mi, PreviewPost.autoStyleMermaid(code, this.settings.mermaidAutoStyle !== false));
+                const result = await mermaid.render('docx-mermaid-' + Date.now() + '-' + mi, PreviewPost.transformMermaidSource(code, { isDark: false, themeId: this.settings.mermaidTheme || 'classic', forExport: true }));
                 container.innerHTML = result.svg;
                 const svgEl = container.querySelector('svg');
                 if (svgEl) {

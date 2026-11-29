@@ -164,7 +164,7 @@ test('WYSIWYG：切主题重渲染遮罩内图表（清 data-processed、回填�
     assert.strictEqual(mermaid.lastInit.themeVariables.background, w.TMMermaidThemes.resolve('classic', true).themeVariables.background, '深色主题应传 dark 变量');
     assert.strictEqual(mermaid.lastInit.securityLevel, 'strict', 'securityLevel 不得降级为 loose');
     // 缓存回填：后续遮罩重建（打字/滚动）直接命中，不重复渲染
-    const cached = ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', true, 'graph LR; A-->B'));
+    const cached = ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', w.PreviewPost.mermaidExtSignature(), 'graph LR; A-->B'));
     assert.ok(cached && cached.includes('fake-theme-svg'), '应回填 dark 主题键的缓存');
   } finally { cleanup(w); }
 });
@@ -183,8 +183,8 @@ test('WYSIWYG：明亮主题重渲染传 theme:default，缓存键为 light::源
 
     assert.strictEqual(mermaid.lastInit.theme, 'base');
     assert.strictEqual(mermaid.lastInit.themeVariables.background, w.TMMermaidThemes.resolve('classic', false).themeVariables.background, '明亮主题应传 light 变量');
-    assert.ok(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(false, 'classic', true, 'pie title 占比')), '缓存键应含 light + 主题 id');
-    assert.strictEqual(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', true, 'pie title 占比')), undefined, '不得写入错误主题的缓存');
+    assert.ok(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(false, 'classic', w.PreviewPost.mermaidExtSignature(), 'pie title 占比')), '缓存键应含 light + 主题 id');
+    assert.strictEqual(ed._mermaidCache.get(w.PreviewPost.mermaidCacheKey(true, 'classic', w.PreviewPost.mermaidExtSignature(), 'pie title 占比')), undefined, '不得写入错误主题的缓存');
   } finally { cleanup(w); }
 });
 

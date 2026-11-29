@@ -37,7 +37,6 @@
          // 自动检查遇到同版本不再弹窗；更高版本不受影响。空串=未跳过。
          skippedUpdateVersion: '',
          clearTabsOnQuit: false, // 退出应用时不保存标签会话，下次打开总是空白
-          mermaidAutoStyle: true, // Mermaid 流程图无样式时自动配色
           mermaidTheme: 'classic', // Mermaid color theme id (see TMMermaidThemes)
           extensions: {}, // 内置扩展开关 { [id]: boolean }；缺省回退到各扩展的 defaultOn（见 TMExtensions）
           autoSaveRetentionDays: 30, // 自动保存版本保留天数，超期自动删除
@@ -119,6 +118,10 @@
               for (const k of Object.keys(ex)) if (typeof ex[k] === 'boolean') clean[k] = ex[k];
             }
             merged.extensions = clean;
+            // 旧开关 mermaidAutoStyle=false → 「按含义配色」扩展关闭（仅当新键尚未存过）
+            if (saved && saved.mermaidAutoStyle === false && clean['mermaid-meaning-colors'] === undefined) {
+              clean['mermaid-meaning-colors'] = false;
+            }
           }
           // Unknown / stale Mermaid theme id falls back to the default
           if (typeof TMMermaidThemes !== 'undefined' && !TMMermaidThemes.list().includes(merged.mermaidTheme)) {
@@ -249,8 +252,6 @@
         if (efW) { efW.value = s.editorFontWeight; document.getElementById('editor-font-weight-label').textContent = s.editorFontWeight; }
         document.getElementById('settings-image-asset-path').value = s.imageAssetPath || 'assets';
         document.getElementById('set-clear-tabs-on-quit').checked = s.clearTabsOnQuit === true;
-        const mas = document.getElementById('set-mermaid-auto-style');
-        if (mas) mas.checked = s.mermaidAutoStyle !== false;
         if (this._selects && this._selects.mermaidTheme) {
           this._selects.mermaidTheme.setValue(s.mermaidTheme || 'classic', true);
           this._selects.mermaidTheme.applyI18n(); // refresh swatches for the current light/dark mode
@@ -418,8 +419,6 @@
           if (!this.settings.extensions || typeof this.settings.extensions !== 'object') this.settings.extensions = {};
           this.settings.extensions[id] = el.checked;
         });
-        const masInput = document.getElementById('set-mermaid-auto-style');
-        if (masInput) masInput.addEventListener('change', (e) => { this.settings.mermaidAutoStyle = e.target.checked; });
         const asdInput = document.getElementById('set-autosave-days');
         if (asdInput) asdInput.addEventListener('change', (e) => {
           const n = Math.floor(Number(e.target.value));
@@ -747,16 +746,19 @@
         // expandedFolders 集合保证展开态不丢
         if (this.workspaceFolder) this.renderFolderTree();
         // 扩展开关：对齐每个内置扩展的运行状态（幂等），再按新状态重做预览装饰
+        let mermaidExtChanged = false;
         if (typeof TMExtensions !== 'undefined') {
           const before = TMExtensions.list().filter((e) => TMExtensions.isActive(e.id)).map((e) => e.id).join(',');
           TMExtensions.apply();
           const after = TMExtensions.list().filter((e) => TMExtensions.isActive(e.id)).map((e) => e.id).join(',');
           if (before !== after && this.preview) TMExtensions.decorateDom(this.preview);
+          // 会改写 mermaid 源码的扩展开关变化：下方统一重渲染图表（缓存键含 signature，旧 SVG 不会被误用）
+          mermaidExtChanged = before !== after;
         }
         // Mermaid theme changed in the panel: re-render diagrams (first call at startup only records it)
         const prevMt = this._appliedMermaidTheme;
         this._appliedMermaidTheme = s.mermaidTheme || 'classic';
-        if (prevMt !== undefined && prevMt !== this._appliedMermaidTheme && this.rerenderMermaid) {
+        if (((prevMt !== undefined && prevMt !== this._appliedMermaidTheme) || mermaidExtChanged) && this.rerenderMermaid) {
           try { await this.rerenderMermaid(); } catch (_) { /* keep applying settings */ }
         }
       },

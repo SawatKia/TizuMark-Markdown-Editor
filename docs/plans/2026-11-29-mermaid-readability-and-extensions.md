@@ -59,8 +59,8 @@ Replaces today's per-node pastel auto-style (`autoStyleMermaid`, src/modules/pre
 - [x] 0. Owner confirmed design A/B/C + v1.5.0; A and B become extensions (2026-11-29)
 - [x] 1. C: extensions registry `TMExtensions` + Settings → Extensions section + tests (agent E1)
 - [x] 2. C: `color-preview` extension + tests (agent E1)
-- [ ] 3. A: `mermaid-meaning-colors` extension (group/role colors, replaces auto-style; migrate `mermaidAutoStyle`) + tests (agent E2)
-- [ ] 4. B: `mermaid-readability-guard` extension + tests (agent E2)
+- [x] 3. A: `mermaid-meaning-colors` extension (group/role colors, replaces auto-style; migrate `mermaidAutoStyle`) + tests (agent E2)
+- [x] 4. B: `mermaid-readability-guard` extension + tests (agent E2)
 - [ ] 5. Screenshots → owner (Inbox)
 - [ ] 6. Docs: README feature lines, `changelog/v1.5.0.md`, `CHANGELOG.md`, decisions.md
 - [ ] 7. Bump `node scripts/bump-version.cjs 1.5.0` + `check-version`; merge to master (ff)

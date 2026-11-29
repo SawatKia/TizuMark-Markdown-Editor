@@ -138,7 +138,7 @@
           newContainer.id = 'mermaid-' + Date.now() + '-' + i;
           newContainer.setAttribute('data-code', data.code);
           if (data.sourceLine) newContainer.setAttribute('data-source-line', data.sourceLine);
-          newContainer.textContent = (typeof PreviewPost !== 'undefined' && PreviewPost.autoStyleMermaid) ? PreviewPost.autoStyleMermaid(data.code, this.settings.mermaidAutoStyle !== false) : data.code;
+          newContainer.textContent = (typeof PreviewPost !== 'undefined' && PreviewPost.transformMermaidSource) ? PreviewPost.transformMermaidSource(data.code, { isDark: !!this.isDark, themeId: this.settings.mermaidTheme || 'classic', forExport: false }) : data.code;
           if (data.nextSibling) {
             data.parent.insertBefore(newContainer, data.nextSibling);
           } else {
@@ -212,7 +212,7 @@
         // 光标所在块是「源码态」（未挂遮罩），其中没有容器；其余块图表都在。
         // 视口外（虚拟模式）未挂遮罩的块同样查不到容器——缓存已清空，等它们挂载时
         // 会由 processMermaid 按新主题渲染，无需在此处理。
-        const autoStyle = this.settings.mermaidAutoStyle !== false;
+        const extSig = PreviewPost.mermaidExtSignature();
         const themeId = this.settings.mermaidTheme || 'classic';
         const prepared = [];
         for (const c of containers) {
@@ -220,7 +220,7 @@
           if (!code) continue;
           c.removeAttribute('data-processed');
           c.innerHTML = '';
-          c.textContent = PreviewPost.autoStyleMermaid(code, autoStyle);
+          c.textContent = PreviewPost.transformMermaidSource(code, { isDark: !!this.isDark, themeId, forExport: false });
           prepared.push({ el: c, code });
         }
         if (prepared.length === 0) return false;
@@ -256,7 +256,7 @@
             if (this._mermaidCache) {
               for (const { el, code } of batch) {
                 if (el.isConnected && el.querySelector('svg')) {
-                  this._mermaidCache.set(PreviewPost.mermaidCacheKey(this.isDark, themeId, autoStyle, code), el.innerHTML);
+                  this._mermaidCache.set(PreviewPost.mermaidCacheKey(this.isDark, themeId, extSig, code), el.innerHTML);
                 }
               }
               // Button goes in after caching so cached HTML stays clean

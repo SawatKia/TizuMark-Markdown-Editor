@@ -3,7 +3,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const T = require('../src/modules/mermaid-themes.js');
-const { MERMAID_AUTO_PALETTE } = require('../src/modules/preview-post.js');
 
 test('contrastRatio: WCAG reference values', () => {
   assert.ok(Math.abs(T.contrastRatio('#000000', '#ffffff') - 21) < 0.01);
@@ -64,14 +63,6 @@ test('initOptions merges extra themeVariables and keeps theme colors', () => {
   assert.strictEqual(o.themeVariables.fontSize, '14px');
   assert.strictEqual(o.themeVariables.primaryColor, f.primaryColor);
   assert.strictEqual(o.themeVariables.lineColor, f.lineColor);
-});
-
-test('auto-style palette keeps >= 4.5:1 against its node text color', () => {
-  assert.ok(Array.isArray(MERMAID_AUTO_PALETTE) && MERMAID_AUTO_PALETTE.length > 0);
-  for (const fill of MERMAID_AUTO_PALETTE) {
-    const r = T.contrastRatio(fill, '#1f2937');
-    assert.ok(r >= 4.5, fill + ' ratio ' + r.toFixed(2));
-  }
 });
 
 test('i18n-data has a name for every theme id in zh, en, es', () => {

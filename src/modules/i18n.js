@@ -142,9 +142,6 @@
         const sdfHint = document.querySelector('#setting-show-dot-folders-hint .hint-text');
         if (sdfHint) sdfHint.textContent = t('showDotFoldersHint');
         setRowLabel('set-autosave-recovered-days', t('autosaveRecoveredRetention'));
-        setRowLabel('set-mermaid-auto-style', t('mermaidAutoStyle'));
-        const masHint = document.querySelector('#setting-mermaid-auto-style-hint .hint-text');
-        if (masHint) masHint.textContent = t('mermaidAutoStyleHint');
         setSectionTitle('set-extensions-list', t('extensions'));
         if (this.renderExtensionsSettings) this.renderExtensionsSettings();
         setRowLabel('set-mermaid-theme', t('mermaidThemeLabel'));

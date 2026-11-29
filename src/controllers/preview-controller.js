@@ -240,7 +240,6 @@
           escapeAttr: (s) => this.app.escapeAttr(s),
           headingToId: (s) => this.app.headingToId(s),
           mermaidCache: this.app._mermaidCache,
-          mermaidAutoStyle: this.app.settings.mermaidAutoStyle !== false,
           mermaidTheme: this.app.settings.mermaidTheme || 'classic',
         };
         RenderPost.processEmoji(this.app.preview);
