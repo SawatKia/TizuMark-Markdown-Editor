@@ -489,4 +489,8 @@ GitHub Release 需上传与 Gitee Release 相同的 4 个文件（NSIS + MSI + �
 - **每个需求改动后只跑与改动相关的测试，不跑全量 `npm test`**（全量由用户主动进行，加快开发进度）。
 - WYSIWYG 相关改动的"相关测试" = `node test/view-mode-wysiwyg.test.cjs` + `node scripts/wysiwyg-browser-check.mjs`（后者是 wysiwyg 专项回归，一次跑完全部 wysiwyg 场景，不算全量）。
 - 其他模块改动同理：只跑对应模块的测试文件。
+
+## Lessons
+
+- Diagram colors exist to tell parts apart (groups, node roles) first and look nice second; never ship palettes that are one hue family, and guard user-set colors for contrast at render time (why: owner rejected monochrome v1.4.0 Mermaid themes, 2026-11-29)
   
