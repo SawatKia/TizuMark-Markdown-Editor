@@ -62,7 +62,7 @@ Replaces today's per-node pastel auto-style (`autoStyleMermaid`, src/modules/pre
 - [x] 3. A: `mermaid-meaning-colors` extension (group/role colors, replaces auto-style; migrate `mermaidAutoStyle`) + tests (agent E2)
 - [x] 4. B: `mermaid-readability-guard` extension + tests (agent E2)
 - [ ] 5. Screenshots → owner (Inbox)
-- [ ] 6. Docs: README feature lines, `changelog/v1.5.0.md`, `CHANGELOG.md`, decisions.md
+- [x] 6. Docs: README feature lines, `changelog/v1.5.0.md`, `CHANGELOG.md`, decisions.md
 - [ ] 7. Bump `node scripts/bump-version.cjs 1.5.0` + `check-version`; merge to master (ff)
 - [ ] 8. `npm ci && npm run check && npm run build`; tag v1.5.0; `git push fork master v1.5.0`; `gh release create` (see fork-release skill)
 - [ ] 9. Close app, `TizuMark_1.5.0_x64-setup.exe /S`, verify HKCU DisplayVersion, relaunch

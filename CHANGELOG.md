@@ -4,6 +4,16 @@ All notable changes of this fork, newest first. One detailed file per round live
 
 Upstream's own release history is on the [original project's Releases page](https://github.com/tizuio/TizuMark-Markdown-Editor/releases). Versions follow [SemVer](https://semver.org/).
 
+## [1.5.0] - 2026-11-29
+
+- New **Extensions** section in Settings (built-in only, each can be switched off).
+- **Color preview** extension: a small color square before every hex color in the source editor, WYSIWYG and preview code (not in exports).
+- **Mermaid meaning colors** extension replaces the old pastel auto-colors: one color per subgraph, or per node role; text at least 4.5:1 and borders at least 3:1 in all 13 themes, light and dark.
+- **Mermaid readability guard** extension fixes hard-to-read `classDef` / `style` colors at render time without changing your file.
+- The "Mermaid auto-styling" setting is gone; its off state carries over to the Meaning colors extension.
+
+Details: [changelog/v1.5.0.md](changelog/v1.5.0.md)
+
 ## [1.4.0] - 2026-11-29
 
 - Synced with upstream v1.2.5 to v1.2.7 (96 commits): multi-window tab tear-off, contrast fixes, 4-state alignment setting, PDF bookmarks and printed TOC page, code-block folding in source mode.

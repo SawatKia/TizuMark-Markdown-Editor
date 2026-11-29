@@ -84,6 +84,18 @@ First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See
 - **Decision:** Add `.claude/skills/update-release-install` that chains `upstream-sync`, `fork-release` and a silent install on the owner's machine, with all questions asked once at the start.
 - **Why:** The owner asked for one repeatable workflow.
 
+### 17. Diagram colors: tell parts apart first
+- **Decision:** Mermaid colors are for telling parts apart first and for looks second. The one-hue themes tried for v1.4.0 were rejected. Colors follow meaning: one color per subgraph, or per node role (task, decision, start/end, data, note), and the same role has the same color in every diagram. Contrast stays at text 4.5:1 and borders 3:1.
+- **Why:** In a one-hue diagram the parts look the same, so the colors did not help the reader.
+
+### 18. Meaning colors and readability guard are extensions
+- **Decision:** Both are built-in extensions that can be switched off in Settings -> Extensions, together with Color preview. The old "Mermaid auto-styling" setting was removed; its off state migrates to the Meaning colors extension being off.
+- **Why:** If a color rule goes wrong, it can be fixed or turned off on its own.
+
+### 19. Extensions are built-in only; version 1.5.0
+- **Decision:** No third-party extension code is loaded. Release as `1.5.0` (new features, minor bump); release and install are approved.
+- **Why:** Loading outside code is a safety risk for an app that opens local files. `origin` stays pull-only (decision 14).
+
 ## Known risks and open items
 
 - **Secrets in `CLAUDE.md`:** It still contains the upstream signing password and private-key path in plain text. Since this repo is public, those lines should be removed. Not done yet, because editing that file needs the user's approval.
