@@ -66,3 +66,4 @@ dbg-*.cjs
 dist.old-*/
 *.log
 *.txt
+handoff/
