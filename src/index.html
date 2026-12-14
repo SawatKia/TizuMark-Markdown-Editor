@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="lib/codemirror/codemirror.css">
   <link rel="stylesheet" href="lib/codemirror/theme/material-darker.css">
   <link rel="stylesheet" href="lib/codemirror/addon/dialog/dialog.css">
+  <link rel="stylesheet" href="lib/codemirror/addon/hint/show-hint.css">
   <link rel="stylesheet" href="lib/highlight.js/github.min.css" id="highlight-theme">
     <link rel="stylesheet" href="lib/katex/katex.min.css">
   <!-- P0-1 全局错误兜底：在首个业务脚本之前注册。
@@ -54,6 +55,16 @@
       function isExternalModelNoise(m) {
         return /this model does not support image input/i.test(String(m));
       }
+      // ResizeObserver 循环通知是浏览器已知良性噪声（WICG resize-observer#38）：观察回调
+      // 改动布局导致本帧投递不了下一次通知时，Chromium 以非致命 error 事件上报——不中断
+      // 执行、无行列信息（真实 WebView 里 filename 为 tauri.localhost 且行号 '?'）。
+      // 真实触发源如 codeScrollRO 回调切 overflowY：Windows 经典滚动条占布局空间，
+      // hidden↔auto 改变盒尺寸 → 相邻观察目标再通知。该报错逐帧重发，弹成红色错误条后
+      // × 关掉立即重现，用户看起来就是「叉不掉」（issue #102）。两个变体分别对应
+      // Chromium ≥114 与旧版。直接忽略，仅 console 留痕。
+      function isResizeObserverLoopNoise(m) {
+        return /ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i.test(String(m));
+      }
       window.addEventListener('error', function (ev) {
         // 资源加载失败
         if (ev && ev.target && ev.target !== ev.currentTarget && ev.target.tagName) {
@@ -83,6 +94,7 @@
         }
         if (ev && ev.filename) msg += '  (' + ev.filename + ':' + (ev.lineno || '?') + ':' + (ev.colno || '?') + ')';
         console.error('[P0-1] 运行时错误：' + msg, ev.error || '');
+        if (isResizeObserverLoopNoise(msg)) { console.warn('[P0-1] 已忽略 ResizeObserver 循环良性通知：' + msg); return; }
         if (isExternalModelNoise(msg)) { console.warn('[P0-1] 已忽略外部模型噪声错误：' + msg); return; }
         showErrorBar(msg, 'error');
       }, true);
@@ -295,7 +307,7 @@
               <div class="dropdown-item" data-action="insert-code-block"><span>代码块</span></div>
               <div class="dropdown-item" data-action="insert-table"><span>表格</span></div>
               <div class="dropdown-item" data-action="insert-quote"><span>引用块</span></div>
-              <div class="dropdown-item" data-action="insert-math-block"><span>数学公式</span><span class="shortcut"></span></div>
+              <div class="dropdown-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="shortcut"></span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
               <div class="dropdown-item" data-action="insert-mermaid"><span>Mermaid 图表</span><span class="shortcut"></span></div>
               <div class="dropdown-item" data-action="insert-toc"><span>目录 [TOC]</span><span class="shortcut"></span></div>
             </div>
@@ -578,6 +590,7 @@
   <script src="lib/codemirror/addon/search/searchcursor.js"></script>
   <script src="lib/codemirror/addon/search/jump-to-line.js"></script>
   <script src="lib/codemirror/addon/dialog/dialog.js"></script>
+  <script src="lib/codemirror/addon/hint/show-hint.js"></script>
   <script src="lib/codemirror/addon/selection/active-line.js"></script>
   <!-- 源码模式区块折叠：foldcode 提供 foldCode/foldAll 等命令，foldgutter 提供行号槽里的
        折叠箭头。折叠范围由 modules/code-fold.js 自定义（标题章节 / 围栏与公式 / 长段落）。 -->
@@ -1173,6 +1186,10 @@
             <label class="toggle"><input type="checkbox" id="set-scroll-sync" checked><span class="toggle-slider"></span></label>
           </div>
           <div class="settings-row">
+            <label>源码模式预览默认折叠</label>
+            <label class="toggle"><input type="checkbox" id="set-preview-collapsed-default"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="settings-row">
             <label>软换行（回车即换行）</label>
             <label class="toggle"><input type="checkbox" id="set-soft-breaks" checked><span class="toggle-slider"></span></label>
             <p class="form-hint" id="setting-soft-breaks-hint">
@@ -1459,7 +1476,7 @@
     <div class="context-menu-item" data-action="insert-quote"><span>引用块</span><span class="shortcut"></span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-callout"><span>提示块</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
-    <div class="context-menu-item" data-action="insert-math-block"><span>数学公式</span></div>
+    <div class="context-menu-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
     <div class="context-menu-item" data-action="insert-mermaid"><span>Mermaid 图表</span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item" data-action="insert-hr"><span>水平线</span><span class="shortcut"></span></div>
@@ -1604,6 +1621,7 @@
 <script src="modules/font.js"></script>
 <script src="modules/shortcuts.js"></script>
 <script src="modules/code-fold.js"></script>
+<script src="modules/katex-hint.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
 <script src="modules/find.js"></script>
