@@ -54,7 +54,16 @@ jobs:
         run: |
           if git merge --no-ff --no-edit upstream/master; then
             echo "clean=true" >> "$GITHUB_OUTPUT"
+          elif node scripts/sync-resolve-version-conflicts.cjs; then
+            # 只剩版本号冲突（fork 版本号独立）：已保留 fork 版本，完成合并
+            git commit --no-edit
+            echo "clean=true" >> "$GITHUB_OUTPUT"
           else
+            {
+              echo 'files<<EOF'
+              git diff --name-only --diff-filter=U
+              echo 'EOF'
+            } >> "$GITHUB_OUTPUT"
             git merge --abort
             echo "clean=false" >> "$GITHUB_OUTPUT"
           fi
@@ -64,20 +73,38 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FILES: ${{ steps.merge.outputs.files }}
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "上游同步冲突：需要手动合并 upstream/master" \
-            --body "原仓库 master 有新提交，自动合并时产生冲突，本次未发布。
+          TITLE="上游同步冲突：需要手动合并 upstream/master"
+          {
+            echo "### 上游同步冲突，本次未发布"
+            echo
+            echo "需要手动合并的文件："
+            echo "$FILES" | sed 's/^/- /'
+            echo
+            echo '```'
+            echo 'git fetch upstream master && git merge upstream/master'
+            echo 'node scripts/sync-resolve-version-conflicts.cjs   # 先自动处理版本号冲突'
+            echo '# 手动解决其余冲突 → npm run check && npm test → push'
+            echo '```'
+            echo
+            echo "运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "$RUNNER_TEMP/conflict.md"
+          cat "$RUNNER_TEMP/conflict.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Upstream merge conflict::$(echo $FILES)"
 
-          手动处理：
-          \`\`\`
-          git remote add upstream https://github.com/tizuio/TizuMark-Markdown-Editor.git
-          git fetch upstream master
-          git merge upstream/master   # 解决冲突后
-          \`\`\`
-          运行 \`npm test\` 与 \`npm run check\` 通过后再 push。
-
-          运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # issue 只开一个：已有未关闭的同名 issue 就追加评论；仓库关了 Issues 也不报错
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" = "true" ]; then
+            NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')
+            if [ -n "$NUM" ]; then
+              gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/conflict.md"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/conflict.md"
+            fi
+          else
+            echo "::warning::Issues are disabled on this repo; see the run summary for the conflict list."
+          fi
+          exit 1
 
       - name: Setup Node.js 22
         if: steps.merge.outputs.clean == 'true'
