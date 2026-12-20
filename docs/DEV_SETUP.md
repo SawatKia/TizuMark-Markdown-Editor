@@ -120,6 +120,21 @@ npm run build    # ⚠️ 发布构建（红线操作，见 CLAUDE.md 发布流�
 - 只改前端时，dev-server 改完即热刷，无需重编译后端。
 - 端口 1420 被残留旧 dev-server 占用时会自动 taskkill 自愈；被其他进程占用需手动 `taskkill /F /PID <pid>`。
 
+## Windows 一键脚本（仓库根目录，双击或在终端运行）
+
+| 脚本 | 作用 | 选项 |
+|------|------|------|
+| `setup.bat` | 装工具链（VS C++ 生成工具 / Rust / Node.js，已有则跳过）+ `npm ci` + `cargo check`。内部调用 `scripts\setup-dev.ps1` | `--verify`：只验证（装完新工具、重开终端后跑） |
+| `build.bat` | `npm run build` 打出 NSIS 安装包、MSI、绿色版；NSIS 工具下载偶发失败时自动重试一次 | 无 |
+| `fresh-install.bat` | 关闭运行中的 TizuMark → 静默卸载 `.exe` 安装版 → 安装最新构建并启动。没有对应版本的安装包时先构建 | `--build` 强制重新构建；`--clean-data` 额外删除 `%APPDATA%\com.tizu.markdown` 与 `%LOCALAPPDATA%\com.tizu.markdown`（需输入 DELETE 确认）；`--no-launch` |
+| `update-installed.bat` | 构建 → 关闭运行中的 TizuMark → 用新安装包覆盖安装（原地升级，保留设置）并启动 | `--no-build` 用上次的构建；`--no-launch` |
+
+- 逻辑都在 `scripts\windows\tasks.cmd`，根目录 4 个 `.bat` 只是入口。该文件保持纯 ASCII（cmd.exe 按系统代码页读取）。
+- 运行结束会 `pause`；在终端里连续跑时可先 `set TIZU_NOPAUSE=1`。
+- 关闭 TizuMark 前会提示先保存，按任意键才关闭。
+- `.msi` 安装版不在脚本处理范围：先在「设置 → 应用」卸载，否则会出现两个 TizuMark。
+- 安装位置从注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\TizuMark` 读取，默认 `%LOCALAPPDATA%\TizuMark`。
+
 ## 发布构建前置（红线提醒）
 
 打包（`npm run build`）前**必须**先同步 3 处版本号
