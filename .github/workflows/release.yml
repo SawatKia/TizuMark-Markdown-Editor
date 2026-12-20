@@ -1,0 +1,97 @@
+name: Release
+
+# Push a tag like v1.6.0 (pointing at a commit whose package.json has that
+# version) to build the Windows installers and publish a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release, e.g. v1.6.0'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish Windows release
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Tauri bundler tools (NSIS/WiX)
+        uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\tauri
+          key: ${{ runner.os }}-tauri-bundler-v1
+          restore-keys: |
+            ${{ runner.os }}-tauri-bundler-
+
+      - name: Check the tag matches the app version
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match package.json version $VERSION"
+            exit 1
+          fi
+          node scripts/check-version.mjs
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installers
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::warning::First build failed (usually the NSIS download hash check). Retrying once."
+            npm run build
+          }
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # Summary = this version's section of CHANGELOG.md, without its heading.
+          awk -v h="## [$VERSION]" 'index($0,h)==1{f=1;next} /^## \[/{f=0} f' CHANGELOG.md \
+            | sed "s#](changelog/#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/changelog/#g" > "$RUNNER_TEMP/summary.md"
+          {
+            echo "Windows x64 build of TizuMark v$VERSION (fork). Unsigned; in-app auto-update is disabled."
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            cat docs/release-install-notes.md
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "TizuMark v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "src-tauri/target/release/bundle/nsis/TizuMark_${VERSION}_x64-setup.exe" \
+            "src-tauri/target/release/TizuMark_${VERSION}_x64.exe"
