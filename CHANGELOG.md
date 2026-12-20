@@ -4,6 +4,13 @@ All notable changes of this fork, newest first. One detailed file per round live
 
 Upstream's own release history is on the [original project's Releases page](https://github.com/tizuio/TizuMark-Markdown-Editor/releases). Versions follow [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-20
+
+- Synced with upstream v1.2.9: tab list panel (Ctrl+Shift+B), selection word count, smoother tab drag and tear-off, link protocol dropdown, IME and scroll position fixes.
+- Windows one-click scripts in the repo root: `setup.bat`, `build.bat`, `fresh-install.bat`, `update-installed.bat`.
+
+Details: [changelog/v1.6.0.md](changelog/v1.6.0.md)
+
 ## [1.5.0] - 2026-11-29
 
 - New **Extensions** section in Settings (built-in only, each can be switched off).
