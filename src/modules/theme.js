@@ -477,6 +477,24 @@
         // 防止折叠标记改变行高导致 WYSIWYG 遮罩 / 滚动同步错位。
         this._syncCodeFolding();
 
+        // 源码模式（进入/切回）预览默认折叠（previewCollapsedByDefault，仅对 markdown 生效）：
+        // 必须在 applyPreviewPaneWidth 之前加类，让单栏守卫跳过内联 flex/width（官方 toggleCollapse
+        // 同款时序），CSS 接管布局；kind 计算紧邻此处，供本分支与下方 text-only 分支共用
+        let activeTabKind = this.activeTab ? this.activeTab.kind : 'markdown';
+        if (this.activeTab && this.activeTab.filePath && window.FileTypes && window.FileTypes.classifyFile) {
+          activeTabKind = window.FileTypes.classifyFile(this.activeTab.filePath);
+        }
+        // 非 Markdown 明文：编辑器占满整行，无预览栏、无分屏控制钮，只支持编辑。
+        // 必须在 applyPreviewPaneWidth 之前挂类：守卫见到 text-only 才跳过内联 flex/width，
+        // 否则会写入 65:35 分屏比例，内联样式压过 CSS 的 flex:1，右侧留下大片空白。
+        if (activeTabKind === 'text') {
+          container.classList.add('text-only');
+        }
+        if (this.viewMode !== 'preview' && this.viewMode !== 'wysiwyg'
+            && activeTabKind === 'markdown' && this.settings.previewCollapsedByDefault) {
+          container.classList.add('preview-collapsed');
+        }
+
         // 重新应用分屏比例/方向（合并自 PR #36 的横向宽度 + 上下分屏扩展）：
         // applyViewMode 上方清空了 editor/preview 内联 flex，此处按当前模式与 settings 还原，
         // 保证视图切换（含方向、拖拽比例）不丢失。单栏/折叠态由 applyPreviewPaneWidth 内部守卫跳过。
@@ -486,21 +504,13 @@
         btnEdit.classList.toggle('active', this.viewMode === 'edit');
         if (btnWysiwyg) btnWysiwyg.classList.toggle('active', this.viewMode === 'wysiwyg');
   
-        let activeTabKind = this.activeTab ? this.activeTab.kind : 'markdown';
-        if (this.activeTab && this.activeTab.filePath && window.FileTypes && window.FileTypes.classifyFile) {
-          activeTabKind = window.FileTypes.classifyFile(this.activeTab.filePath);
-        }
-  
         // 图片只支持阅读、非 md 明文只支持源码：三个模式按钮都保留可见；
         // 切到不支持的模式时由 setViewMode 的 _kind 守卫弹提示拦截，不隐藏按钮。
         btnPreview.style.display = '';
         btnEdit.style.display = '';
         if (btnWysiwyg) btnWysiwyg.style.display = '';
   
-        if (activeTabKind === 'text') {
-          // 非 Markdown 明文：编辑器占满整行，无预览栏、无分屏控制钮，只支持编辑
-          container.classList.add('text-only');
-        }
+        // text-only 已在 applyPreviewPaneWidth 之前挂好（见上方 kind 计算处），此处不再重复
 
         // 分屏折叠钮（拖拽条内 #btn-fold-editor / #btn-fold-preview）：
         // 可见性/停靠由容器状态类驱动 CSS，这里只按「方向 × 折叠态」同步图标与文案。
@@ -603,7 +613,14 @@
           this.setStatus(this.t('collapseHint'));
           return;
         }
-  
+
+        // issue #105：折叠改变可见宽度 → lineWrapping 重排 → 同一 scrollTop 像素
+        // 落到不同源码行，旧代码回写点击瞬间的原始像素，导致收起/展开各自固定错位。
+        // 折叠前采集宽度无关的阅读锚点（视口顶源码行 + 行内偏移 + 预览 data-source-line），
+        // 终态按锚点还原。与 toggleSplitOrientation / reloadFile 同口径。
+        const anchor = typeof this._captureReadingAnchor === 'function'
+          ? this._captureReadingAnchor() : null;
+
         this._canScroll.editor = false;
         this._canScroll.preview = false;
   
@@ -626,25 +643,34 @@
         // 图标/title/激活态统一由状态机按「方向 × 折叠态」同步（方向类在 splitRow 上）
         this._syncFoldButtons();
   
+        // 快速连点防重：seq 作废陈旧轮次（旧轮的 280ms 兜底不能覆盖新一论的锚点恢复）
+        const seq = (this._collapseRestoreSeq = (this._collapseRestoreSeq || 0) + 1);
+        clearTimeout(this._collapseRestoreTimer);
         let restored = false;
         const doRefresh = () => {
-          if (restored) return;
+          if (restored || seq !== this._collapseRestoreSeq) return;
           restored = true;
           // 展开时内联 flex/宽高已被清空，按 settings 比例重算（纵向像素高度必须重给，否则双栏塌 0）；
           // 折叠态下该函数内部守卫直接返回，无副作用
           this.applyPreviewPaneWidth();
           this.cm.refresh();
-          this.preview.scrollTop = previewScrollTop;
+          // #105：按锚点还原替代原像素回写。_applyReadingAnchor 内含 canScroll 双锁、
+          // 120ms×N 轮收敛（应对过渡期中间宽度/遮罩重排）和 rAF 恢复滚动同步；
+          // _restorePreviewAnchor 同步预览侧 data-source-line。折叠态预览宽度 0，
+          // 锚点元素的补偿在展开后仍按同一源码行定位，不会落到旧像素。
+          if (anchor) {
+            this._applyReadingAnchor(anchor);
+          } else {
+            this.preview.scrollTop = previewScrollTop;
+            requestAnimationFrame(() => { this._resumeScroll(); });
+          }
           this.updateSideButtons();
-          requestAnimationFrame(() => {
-            this._resumeScroll();
-          });
         };
         const targetPane = pane === 'editor' ? editorPane : previewPane;
         targetPane.addEventListener('transitionend', (e) => {
           if (e.propertyName === 'flex') doRefresh();
         }, { once: true });
-        setTimeout(doRefresh, 280);
+        this._collapseRestoreTimer = setTimeout(doRefresh, 280);
       },
       async openUserGuide() {
         const lang = (this.settings && this.settings.language) || 'en';

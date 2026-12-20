@@ -4,12 +4,32 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
+  <!-- 首帧主题防闪（2026-12-16 用户反馈：暗黑主题重启先闪亮色再切暗）：主题此前要等
+       app.js 全量加载 + applyThemeMode 才落 DOM，首帧必为 styles.css :root 的亮色默认。
+       此脚本在首次绘制前同步读持久化设置，按 theme.js _applyThemeToDom 同口径落
+       data-theme / data-color-scheme / 内联 color-scheme —— 暗色用户首帧即暗，
+       后续 applyThemeMode 重设同值、幂等。无设置 / 解析失败 → 保持亮色默认（themeMode
+       默认 light，缺词条时不得落到 matchMedia）。 -->
+  <script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('tizumark-settings') || '{}');
+        var mode = s.themeMode;
+        var dark = mode === 'dark' ||
+          (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-color-scheme', s.colorScheme || 'default');
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      } catch (e) { /* 任何异常都退回亮色默认，与旧行为一致 */ }
+    })();
+  </script>
   <title>TizuMark</title>
   <link rel="icon" type="image/png" href="app-icon.png">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="lib/codemirror/codemirror.css">
   <link rel="stylesheet" href="lib/codemirror/theme/material-darker.css">
   <link rel="stylesheet" href="lib/codemirror/addon/dialog/dialog.css">
+  <link rel="stylesheet" href="lib/codemirror/addon/hint/show-hint.css">
   <link rel="stylesheet" href="lib/highlight.js/github.min.css" id="highlight-theme">
     <link rel="stylesheet" href="lib/katex/katex.min.css">
   <!-- P0-1 全局错误兜底：在首个业务脚本之前注册。
@@ -54,6 +74,16 @@
       function isExternalModelNoise(m) {
         return /this model does not support image input/i.test(String(m));
       }
+      // ResizeObserver 循环通知是浏览器已知良性噪声（WICG resize-observer#38）：观察回调
+      // 改动布局导致本帧投递不了下一次通知时，Chromium 以非致命 error 事件上报——不中断
+      // 执行、无行列信息（真实 WebView 里 filename 为 tauri.localhost 且行号 '?'）。
+      // 真实触发源如 codeScrollRO 回调切 overflowY：Windows 经典滚动条占布局空间，
+      // hidden↔auto 改变盒尺寸 → 相邻观察目标再通知。该报错逐帧重发，弹成红色错误条后
+      // × 关掉立即重现，用户看起来就是「叉不掉」（issue #102）。两个变体分别对应
+      // Chromium ≥114 与旧版。直接忽略，仅 console 留痕。
+      function isResizeObserverLoopNoise(m) {
+        return /ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i.test(String(m));
+      }
       window.addEventListener('error', function (ev) {
         // 资源加载失败
         if (ev && ev.target && ev.target !== ev.currentTarget && ev.target.tagName) {
@@ -83,6 +113,7 @@
         }
         if (ev && ev.filename) msg += '  (' + ev.filename + ':' + (ev.lineno || '?') + ':' + (ev.colno || '?') + ')';
         console.error('[P0-1] 运行时错误：' + msg, ev.error || '');
+        if (isResizeObserverLoopNoise(msg)) { console.warn('[P0-1] 已忽略 ResizeObserver 循环良性通知：' + msg); return; }
         if (isExternalModelNoise(msg)) { console.warn('[P0-1] 已忽略外部模型噪声错误：' + msg); return; }
         showErrorBar(msg, 'error');
       }, true);
@@ -295,7 +326,7 @@
               <div class="dropdown-item" data-action="insert-code-block"><span>代码块</span></div>
               <div class="dropdown-item" data-action="insert-table"><span>表格</span></div>
               <div class="dropdown-item" data-action="insert-quote"><span>引用块</span></div>
-              <div class="dropdown-item" data-action="insert-math-block"><span>数学公式</span><span class="shortcut"></span></div>
+              <div class="dropdown-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="shortcut"></span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
               <div class="dropdown-item" data-action="insert-mermaid"><span>Mermaid 图表</span><span class="shortcut"></span></div>
               <div class="dropdown-item" data-action="insert-toc"><span>目录 [TOC]</span><span class="shortcut"></span></div>
             </div>
@@ -468,6 +499,13 @@
             </div>
           </div>
           <button id="tab-scroll-right" class="tab-scroll-arrow hidden" title="向右滚动">&#9654;</button>
+          <button id="btn-tab-list" class="tab-list-btn" title="标签页列表 (Ctrl+Shift+B)" aria-label="标签页列表">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" y1="6" x2="10" y2="6"/><line x1="21" y1="12" x2="10" y2="12"/><line x1="21" y1="18" x2="10" y2="18"/><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <div id="tab-list-panel" class="tab-list-panel hidden">
+            <input id="tab-list-input" type="text" placeholder="搜索已打开的标签页…" autocomplete="off" spellcheck="false" />
+            <div id="tab-list-list" class="tab-list-list"></div>
+          </div>
         </div>
         <div class="editor-row">
           <div class="editor-pane" id="editor-pane">
@@ -550,6 +588,7 @@
     <footer class="statusbar">
       <span id="status-text">就绪</span>
       <div class="statusbar-right">
+        <span id="selection-count" hidden>已选: 0</span>
         <span id="word-count">原始字数: 0</span>
         <span id="preview-word-count">预览字数: 0</span>
         <span id="line-count">行数: 0</span>
@@ -578,6 +617,7 @@
   <script src="lib/codemirror/addon/search/searchcursor.js"></script>
   <script src="lib/codemirror/addon/search/jump-to-line.js"></script>
   <script src="lib/codemirror/addon/dialog/dialog.js"></script>
+  <script src="lib/codemirror/addon/hint/show-hint.js"></script>
   <script src="lib/codemirror/addon/selection/active-line.js"></script>
   <!-- 源码模式区块折叠：foldcode 提供 foldCode/foldAll 等命令，foldgutter 提供行号槽里的
        折叠箭头。折叠范围由 modules/code-fold.js 自定义（标题章节 / 围栏与公式 / 长段落）。 -->
@@ -610,7 +650,7 @@
           <div class="dependency-body about-version-body">
             <div class="about-app-line">
               <span class="about-app-name">TizuMark</span>
-              <span id="about-version" class="about-version-chip">TizuMark v1.5.0</span>
+              <span id="about-version" class="about-version-chip">TizuMark v1.6.0</span>
             </div>
             <p id="about-version-desc" class="about-version-desc">轻量级跨平台 Markdown 编辑器</p>
             <p id="about-build" class="about-build">基于 Tauri v2.5 + Rust 构建</p>
@@ -937,7 +977,12 @@
         </div>
         <div class="form-field">
           <label id="insert-link-url-label">链接地址</label>
-          <input id="insert-link-url" type="text" placeholder="https://..." />
+          <!-- 协议下拉（2026-12-16 用户要求）：http/https 前缀做成下拉框，输入框只填域名/IP/路径；
+               Select 自绘组件宽度跟随内容，与格式工具栏风格一致 -->
+          <div style="display:flex;gap:8px;align-items:center">
+            <div id="insert-link-scheme" style="flex-shrink:0"></div>
+            <input id="insert-link-url" type="text" placeholder="www.example.com/path" style="flex:1;min-width:0" />
+          </div>
         </div>
       </div>
       <div class="dialog-footer">
@@ -1125,10 +1170,6 @@
             <div id="set-line-height"></div>
           </div>
           <div class="settings-row">
-            <label>最大宽度</label>
-            <div id="set-max-width"></div>
-          </div>
-          <div class="settings-row">
             <label>代码块行号</label>
             <label class="toggle"><input type="checkbox" id="set-code-line-numbers"><span class="toggle-slider"></span></label>
           </div>
@@ -1139,6 +1180,13 @@
           <div class="settings-row">
             <label>对齐方式</label>
             <div id="set-preview-align"></div>
+          </div>
+          <div class="settings-row">
+            <label>正文边距</label>
+            <div style="display:flex;align-items:center;gap:8px">
+              <input type="range" id="set-preview-padding" min="16" max="800" step="4" value="32">
+              <span class="range-label" id="preview-padding-label">32px</span>
+            </div>
           </div>
           <div class="settings-row">
             <label>代码块滚动条</label>
@@ -1171,6 +1219,14 @@
           <div class="settings-row">
             <label>滚动同步</label>
             <label class="toggle"><input type="checkbox" id="set-scroll-sync" checked><span class="toggle-slider"></span></label>
+            <p class="form-hint" id="setting-scroll-sync-hint">
+              <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></svg>
+              <span class="hint-text"></span>
+            </p>
+          </div>
+          <div class="settings-row">
+            <label>源码模式预览默认折叠</label>
+            <label class="toggle"><input type="checkbox" id="set-preview-collapsed-default"><span class="toggle-slider"></span></label>
           </div>
           <div class="settings-row">
             <label>软换行（回车即换行）</label>
@@ -1459,7 +1515,7 @@
     <div class="context-menu-item" data-action="insert-quote"><span>引用块</span><span class="shortcut"></span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item context-submenu-trigger" data-submenu="ctx-callout"><span>提示块</span><svg class="submenu-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
-    <div class="context-menu-item" data-action="insert-math-block"><span>数学公式</span></div>
+    <div class="context-menu-item has-desc" data-action="insert-math-block"><span>数学公式</span><span class="menu-desc">输入 \ 可唤起 KaTeX 命令补全</span></div>
     <div class="context-menu-item" data-action="insert-mermaid"><span>Mermaid 图表</span></div>
     <div class="context-menu-separator"></div>
     <div class="context-menu-item" data-action="insert-hr"><span>水平线</span><span class="shortcut"></span></div>
@@ -1604,8 +1660,10 @@
 <script src="modules/font.js"></script>
 <script src="modules/shortcuts.js"></script>
 <script src="modules/code-fold.js"></script>
+<script src="modules/katex-hint.js"></script>
 <script src="modules/editor-core.js"></script>
 <script src="modules/tabs.js"></script>
+<script src="modules/tab-list.js"></script>
 <script src="modules/find.js"></script>
 <script src="modules/misc-ui.js"></script>
 <script src="modules/files.js"></script>
@@ -1620,6 +1678,7 @@
 <script src="modules/empty-hint.js"></script>
 <script src="modules/wysiwyg.js"></script>
 <script src="modules/lifecycle.js"></script>
+<script src="modules/ime-anchor.js"></script>
 <script src="modules/toolbar.js"></script>
 <script src="controllers/preview-controller.js"></script>
 <script src="app.js"></script>

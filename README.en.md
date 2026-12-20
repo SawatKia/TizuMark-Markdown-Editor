@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.5.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/Version-1.6.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/Windows-7%2B-brightgreen" alt="Windows">
   <img src="https://img.shields.io/badge/macOS-Planned-lightgrey" alt="macOS">
   <img src="https://img.shields.io/badge/Linux-Planned-lightgrey" alt="Linux">
@@ -61,7 +61,7 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 - 🗔 **Multi-window**: Tear a tab off into a standalone editor window by dragging it out, right-clicking "Open in New Window / Move to New Window", or Ctrl+drag. Closing and exiting are coordinated across windows, and session restore still works.
 - 🧠 **Smart view per file type**: Markdown auto splits preview/edit; plain text & code open in a pure editor (no preview pane); images open read-only — each file gets the right view.
 - 🧭 **Smart outline navigation**: Auto-parses heading hierarchy, one click to any chapter. Never get lost in long docs.
-- 📐 **Built-in KaTeX math**: Inline formulas, display blocks, matrices, equation systems; supports `$…$` / `$$…$$` as well as LaTeX-style `\(…\)` / `\[…\]` delimiters — papers, notes, formulas all handled.
+- 📐 **Built-in KaTeX math**: Inline formulas, display blocks, matrices, equation systems; supports `$…$` / `$$…$$` as well as LaTeX-style `\(…\)` / `\[…\]` delimiters. Type `\` for 983 command completions with common commands (fractions, roots, Greek letters) first and Tab through placeholders — papers, notes, formulas all handled.
 - 📊 **Built-in Mermaid diagrams**: Flowcharts, sequence diagrams, Gantt charts, class diagrams, state diagrams… **draw with code, auto-adapts to light/dark theme**, with ELK auto-layout support. Diagrams get **meaning colors** (one color per subgraph, or per node role such as task, decision, start/end) and a **readability guard** that fixes hard-to-read `classDef`/`style` colors at render time, and **Mermaid color themes** (13 palettes: Classic, Neutral, Forest, Ocean, High contrast, Redux, Vampire, Solar, Arctic, Sunset, Sakura, Terminal, Lavender — each shown with its color chips) are one click away: pick one in Settings or use the palette button on any diagram. Every palette meets WCAG AA contrast in light and dark, and exports use the theme's paper-safe light variant.
 - 🧩 **Extensions** *(fork)*: A new Settings → Extensions section with built-in extensions you can switch off one by one. **Color preview** shows a small color square before every hex color (`#rgb`, `#rrggbb`, …) in the source editor, WYSIWYG and preview code, and never in exports. **Mermaid meaning colors** and the **Mermaid readability guard** are extensions too.
 - 🖼️ **Paste-to-insert images**: Screenshots or drag-drop, auto-dedup via MD5. Store in `assets/` or inline as Base64. Supports Obsidian-style embeds `![[image path]]` (optional `|600` size). Relative paths resolve identically in preview and export, and fall back to parent folders when the image is not found next to the document.
@@ -75,7 +75,8 @@ The world isn't short of Markdown editors. But most fall into one of two camps: 
 - 🗂️ **Smarter files panel** *(fork)*: Refresh button, auto refresh when settings change, "show dot-folders" auto-detect, sort by size, symlinked / junction folders shown as folders, and folders are never dropped when a directory has too many files.
 - 🖼️ **Friendlier image errors** *(fork)*: When an image fails to load, the preview shows the reason and a "copy for AI" button with the details. HTML `<figure>` / `<figcaption>` blocks are styled.
 - ⌨️ **Shortcuts by physical key** *(fork)*: Shortcuts work on any input language. Image/diagram viewer zoom and pan are configurable in Shortcuts, and clicking outside a dialog closes it. The Insert key no longer switches to overwrite mode.
-- 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session.
+- 💾 **Session restore**: Reopens tabs, folder workspace, and expanded directories from last session; each folder keeps its own session and sidebar state.
+- 🛡️ **No overwrite on new files**: New files with an existing name are auto-renamed, and a failed disk write never loses your edits.
 
 ---
 

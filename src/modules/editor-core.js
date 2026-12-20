@@ -494,6 +494,11 @@
           }
           if (this.activeTab) this.activeTab.cursorPos = cursor;
           this.cursorPosition.textContent = this.t('cursorPos', { line: cursor.line + 1, col: cursor.ch + 1 });
+          // issue #119：选中字数随光标/选区变化刷新（选中变化也触发 cursorActivity）；
+          // 无选中时 updateSelectionCount 内部隐藏 span。纯长度计算，无需防抖。
+          if (typeof this.updateSelectionCount === 'function') {
+            this.updateSelectionCount(WordCount.countSelectionStats(this.cm.getSelections()));
+          }
           this.updateBreadcrumb();
           // 光标移动时大纲同步高亮当前标题（与面包屑一致）
           this.updateOutlineActive(cursor.line);
@@ -575,6 +580,11 @@
         // WebView2 原生锚定在光标行下方（与浏览器行为一致），不再需要
         // compositionstart 滚动补偿。之前的滚动处理器在视口边缘行上会打断
         // composition（输入不了）+ 触发滚动反馈循环（页面乱滚），已移除。
+
+        // KaTeX 命令补全：输入 \ 时弹候选（txt/图片/代码块/WYSIWYG 遮罩内不弹）
+        if (window.TMKatexHint && typeof window.TMKatexHint.install === 'function') {
+          window.TMKatexHint.install(this);
+        }
       },
       _selectLineRange(cm, fromLine, toLine) {
         const a = Math.min(fromLine, toLine), b = Math.max(fromLine, toLine);

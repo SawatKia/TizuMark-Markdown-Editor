@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::ops::Deref;
 use encoding_rs::GB18030;
 use std::sync::Mutex;
 use notify::{Watcher, RecursiveMode, RecommendedWatcher, Config as NotifyConfig, Event as NotifyEvent};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, Url};
+use tauri_plugin_shell::ShellExt;
 use tauri::path::BaseDirectory;
 use tauri::WindowEvent;
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
@@ -76,6 +78,17 @@ fn exit_app(app: tauri::AppHandle) {
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     exit_app(app);
+}
+
+// 前端在 onEvent('close-requested') 注册成功后调用，登记本窗口已接管关闭。
+// 未登记窗口的 CloseRequested 不再被 prevent_close 拦截（防加载失败页关不掉）。
+#[tauri::command]
+fn mark_close_ready(label: String, app: tauri::AppHandle) {
+    if let Some(state) = app.try_state::<CloseReadyState>() {
+        if let Ok(mut ready) = state.0.lock() {
+            ready.insert(label);
+        }
+    }
 }
 
 // 多窗口（tab-tearoff-window）label 口径：editor-<数字> 才算分离编辑器窗口——
@@ -274,6 +287,73 @@ impl Default for WindowBehavior {
 }
 
 struct TrayState(Mutex<Option<TrayIcon>>);
+
+// 前端已成功接管 close-requested 的窗口 label 集合。
+// 背景：CloseRequested 一律 prevent_close 的前提是前端确实注册了监听；页面加载失败
+// （如 dev-server 断连的错误页）时没有应用 JS，emit 出去无人接收，窗口永久关不掉。
+// 因此只对已登记 label 拦截，未登记的直接放行原生关闭。
+#[derive(Default)]
+struct CloseReadyState(Mutex<HashSet<String>>);
+
+// 关闭是否交给前端接管：仅已登记 label 返回 true；state 缺失/锁失败一律按未登记处理
+// （fail-open：宁可让关不掉的窗口被关掉，也不能让加载失败的窗口卡死）。
+fn close_taken_over(state: Option<&CloseReadyState>, label: &str) -> bool {
+    state
+        .and_then(|s| s.0.lock().ok().map(|g| g.contains(label)))
+        .unwrap_or(false)
+}
+
+// issue #106：导航守卫。前端 openExternal/preventDefault 是第一道防线，但中键/右键、
+// 拖放链接、注入 HTML 的 <form>/<meta refresh> 等可绕过前端直接让 WebView 导航到外部 URL，
+// 一旦跳走自定义标题栏 DOM 被替换 → 窗口按钮全没了、无法关闭（且 mark_close_ready 粘性
+// 登记导致 close-requested 无人接收、窗口卡死）。此处在 Rust 侧用全局 on_navigation 兜底：
+// 同源/内部协议放行，外部链接交系统浏览器并取消本次导航。
+//
+// 纯函数：导航决策。返回 true=放行 WebView 内导航，false=拦截（外部链接已交给系统浏览器）。
+// 判定口径与前端 misc-ui.js 的全局外链委托保持一致：
+// - 放行：tauri:/ipc:/devtools:/blob:/data:/chrome-extension:/about: 等非 http(s) 内部协议，
+//   以及 http(s) 且 host 属于应用自身（tauri.localhost / localhost / 127.0.0.1，端口任意）；
+// - 拦截并交系统浏览器：mailto:/tel: 与所有非自身 host 的 http(s) 外链；
+// - 拦截不打开：其余未知协议（file: 等，避免在应用内打开本地文件/任意 scheme）。
+fn allow_navigation(url: &Url, open_external: impl FnOnce(&str)) -> bool {
+    let scheme = url.scheme();
+    let host = url.host_str().unwrap_or("");
+    // 内部 / 非导航协议：一律放行（含 # 锚点，锚点 navigation 同源 host）
+    if matches!(scheme, "tauri" | "ipc" | "devtools" | "blob" | "data" | "chrome-extension" | "about") {
+        return true;
+    }
+    if scheme == "http" || scheme == "https" {
+        // 应用自身页面：生产 tauri.localhost，开发 localhost/127.0.0.1（devUrl 1420）
+        if host == "tauri.localhost" || host == "localhost" || host == "127.0.0.1" {
+            return true;
+        }
+        // 外部网页：交系统浏览器，取消应用内导航
+        open_external(url.as_str());
+        return false;
+    }
+    if scheme == "mailto" || scheme == "tel" {
+        open_external(url.as_str());
+        return false;
+    }
+    // 其余未知协议（file: / 自定义 scheme 等）：拦截，不打开
+    false
+}
+
+// 全局导航守卫 plugin：on_navigation 走 Tauri plugin store，对所有 Webview（含 tauri.conf.json
+// 定义的主窗口与前端创建的 editor-* 分离窗口）生效——Builder 本身无 on_navigation 方法。
+fn navigation_guard_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|webview, url| {
+            allow_navigation(url, |target| {
+                // app_handle 实现 Manager → ShellExt::shell() 可用；shell:allow-open 已在 capabilities 授权。
+                // tauri v2 已将 shell.open 标记 deprecated（官方建议迁移 tauri-plugin-opener）；
+                // 迁移需引入新插件 + capabilities 授权变更，暂不做（2026-12-16），仅压编译警告。
+                #[allow(deprecated)]
+                let _ = webview.app_handle().shell().open(target, None);
+            })
+        })
+        .build()
+}
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<TrayIcon> {
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
@@ -696,9 +776,22 @@ async fn search_in_files(
 }
 
 #[tauri::command]
-fn write_file(path: String, content: String) -> Result<(), String> {
+fn write_file(path: String, content: String, create_new: Option<bool>) -> Result<(), String> {
     let _ = safe_write_target(&path)?;
-    fs::write(&path, &content).map_err(|e| e.to_string())
+    if create_new.unwrap_or(false) {
+        // 新建语义：目标已存在时原子失败，绝不覆盖用户数据。
+        // ALREADY_EXISTS 前缀供前端识别并自动追加序号重试；其他 IO 错误原样透传。
+        let opened = fs::OpenOptions::new().write(true).create_new(true).open(&path);
+        match opened {
+            Ok(mut file) => file.write_all(content.as_bytes()).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(format!("ALREADY_EXISTS: {}", path))
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        fs::write(&path, &content).map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -1519,6 +1612,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
+        // issue #106：全局导航守卫（必须注册在所有窗口创建前；plugin 级 on_navigation
+        // 覆盖主窗口 + editor-* 分离窗口，拦外链交系统浏览器，防跳走后标题栏消失/关不掉）
+        .plugin(navigation_guard_plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -1542,13 +1638,23 @@ pub fn run() {
         .on_window_event(|window, event| {
             match event {
                 WindowEvent::CloseRequested { api, .. } => {
-                    // 一律 prevent_close + 定向 emit 给【触发窗口自身】的前端处置（emit 是全窗口
-                    // 广播，多窗口下必须 emit_to，否则任一窗口关 X 会让所有窗口各弹一次保存框）：
+                    // 只有前端已登记接管（mark_close_ready）的窗口才 prevent_close + 定向 emit
+                    // 给【触发窗口自身】的前端处置（emit 是全窗口广播，多窗口下必须 emit_to，
+                    // 否则任一窗口关 X 会让所有窗口各弹一次保存框）：
                     // - 分离窗口（editor-*）：自己的保存询问 → 只关自己，绝不退出进程
                     //   （进程生命周期由主窗口决定，原「任意窗口关 X 即 exit_app」已废）；
                     // - 主窗口：前端 handleAppClose 协调退出/托盘。无托盘模式由前端强制走 quit
                     //   （窗口隐藏无托盘无法恢复，故不能选「最小化」）——原「无托盘直接 exit_app」
                     //   在多窗口下会静默丢分离窗口未保存内容（设计定案 11）。
+                    // 未登记（页面加载失败/JS 未运行）：emit 无人接收，prevent_close 会让窗口
+                    // 永久关不掉，直接放行原生关闭（此类窗口无内容可丢）。
+                    let front_ready = close_taken_over(
+                        window.app_handle().try_state::<CloseReadyState>().as_deref(),
+                        window.label(),
+                    );
+                    if !front_ready {
+                        return;
+                    }
                     api.prevent_close();
                     let _ = window.emit_to(window.label(), "close-requested", ());
                 }
@@ -1557,6 +1663,12 @@ pub fn run() {
                     // 占住系统句柄；主窗口 Destroyed 进程将退，回收亦无害）
                     let state = window.app_handle().state::<WatcherState>();
                     drop_watcher(&state, window.label());
+                    // 同步撤销关闭接管登记，防 label 复用时新窗口被误判为已接管
+                    if let Some(s) = window.app_handle().try_state::<CloseReadyState>() {
+                        if let Ok(mut ready) = s.0.lock() {
+                            ready.remove(window.label());
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -1573,6 +1685,7 @@ pub fn run() {
             Ok(())
         })
         .manage(WatcherState::new())
+        .manage(CloseReadyState::default())
         .manage(GlobalShortcutState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             open_devtools,
@@ -1581,6 +1694,7 @@ pub fn run() {
             set_window_behavior,
             set_close_to_tray_shortcut,
             quit_app,
+            mark_close_ready,
             read_file,
             write_file,
             file_meta,
@@ -2418,12 +2532,33 @@ fn test_build_cdp_print_params_outline_disabled() {
         let tmp = std::env::temp_dir().join("tizumark_write_test.txt");
         let _ = fs::remove_file(&tmp);
         let content = "# 标题\n\n正文内容";
-        let w = write_file(tmp.to_str().unwrap().to_string(), content.to_string());
+        let w = write_file(tmp.to_str().unwrap().to_string(), content.to_string(), None);
         assert!(w.is_ok(), "write_file 应成功");
         // 用底层 read_file 读回验证
         let r = read_file(tmp.to_str().unwrap().to_string());
         assert!(r.is_ok());
         assert_eq!(r.unwrap(), content);
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_write_file_create_new_is_atomic() {
+        // 新建语义（前端自动补序号防覆盖的原生层兜底）：
+        // create_new=true 首次成功；再次写同名必须失败且不覆盖；普通写仍可覆盖。
+        let tmp = std::env::temp_dir().join("tizumark_create_new_test.txt");
+        let _ = fs::remove_file(&tmp);
+        let p = tmp.to_str().unwrap().to_string();
+        assert!(write_file(p.clone(), "first".to_string(), Some(true)).is_ok(),
+            "create_new=true 首次写入应成功");
+        let second = write_file(p.clone(), "second".to_string(), Some(true));
+        assert!(second.is_err(), "create_new=true 写同名必须失败");
+        assert!(second.unwrap_err().starts_with("ALREADY_EXISTS:"),
+            "冲突错误应带 ALREADY_EXISTS 前缀供前端识别并追加序号重试");
+        assert_eq!(read_file(p.clone()).unwrap(), "first",
+            "冲突写入不得覆盖已有内容");
+        assert!(write_file(p.clone(), "third".to_string(), None).is_ok(),
+            "普通保存（不传 create_new）仍应覆盖写");
+        assert_eq!(read_file(p.clone()).unwrap(), "third", "普通写应覆盖成功");
         let _ = fs::remove_file(&tmp);
     }
 
@@ -2700,4 +2835,68 @@ fn test_build_cdp_print_params_outline_disabled() {
         let missing = std::env::temp_dir().join("tizumark_b64_missing_xyz.png");
         let res = test_block_on(fetch_image_as_base64(missing.to_str().unwrap().to_string()));
         assert!(res.is_err(), "不存在的本地文件应返回错误");
+    }
+
+    #[test]
+    fn test_allow_navigation_internal_and_external() {
+        // 应用自身页面放行：生产 tauri.localhost / 开发 localhost:1420、127.0.0.1
+        for u in [
+            "https://tauri.localhost/",
+            "http://localhost:1420/",
+            "http://127.0.0.1:1420/index.html",
+        ] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(allow, "自身页面应放行: {}", u);
+            assert!(opened.is_empty(), "自身页面不得交系统浏览器: {}", u);
+        }
+
+        // 内部 / 非导航协议放行
+        for u in ["tauri://localhost/", "devtools://devtools/", "about:blank", "blob:https://tauri.localhost/uuid", "data:text/plain,hi"] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(allow, "内部协议应放行: {}", u);
+            assert!(opened.is_empty(), "内部协议不得交系统浏览器: {}", u);
+        }
+
+        // 锚点（# 片段）同源放行（issue #106 不能误伤文档内跳转）
+        let mut opened = Vec::new();
+        let allow = allow_navigation(&Url::parse("http://localhost:1420/#section-2").unwrap(), |t| opened.push(t.to_string()));
+        assert!(allow, "同源锚点应放行");
+        assert!(opened.is_empty());
+    }
+
+    #[test]
+    fn test_allow_navigation_external_goes_browser_blocked() {
+        // 外部 http(s) + mailto/tel：拦截应用内导航，并交系统浏览器
+        for u in ["https://example.com/page", "http://evil.test/x", "mailto:a@b.com", "tel:12345"] {
+            let mut opened = Vec::new();
+            let allow = allow_navigation(&Url::parse(u).unwrap(), |t| opened.push(t.to_string()));
+            assert!(!allow, "外链应拦截应用内导航: {}", u);
+            assert_eq!(opened, vec![u.to_string()], "外链应原样交系统浏览器: {}", u);
+        }
+
+        // 未知协议（file: 等）：拦截，但不交系统浏览器（避免任意协议被打开）
+        let mut opened = Vec::new();
+        let allow = allow_navigation(&Url::parse("file:///C:/Windows/win.ini").unwrap(), |t| opened.push(t.to_string()));
+        assert!(!allow, "未知协议应拦截");
+        assert!(opened.is_empty(), "未知协议不应交系统浏览器");
+    }
+
+    #[test]
+    fn test_close_taken_over_only_registered_window() {
+        // 未登记 / state 缺失：一律放行原生关闭（加载失败页必须能关掉）
+        assert!(!close_taken_over(None, "editor-1"), "无 state 时不得拦截关闭");
+        let state = CloseReadyState::default();
+        assert!(!close_taken_over(Some(&state), "main"), "未登记窗口不得拦截");
+        assert!(!close_taken_over(Some(&state), "editor-1"), "分离窗未登记也不得拦截");
+
+        // 前端登记后才接管；登记一个不影响另一个
+        state.0.lock().unwrap().insert("main".to_string());
+        assert!(close_taken_over(Some(&state), "main"), "已登记窗口应交给前端保存询问");
+        assert!(!close_taken_over(Some(&state), "editor-1"), "登记不串到其他窗口");
+
+        // Destroyed 清理后恢复放行（label 复用不误判）
+        state.0.lock().unwrap().remove("main");
+        assert!(!close_taken_over(Some(&state), "main"), "销毁清理后应恢复放行");
     }

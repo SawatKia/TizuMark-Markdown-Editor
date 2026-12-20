@@ -42,6 +42,14 @@
   /* 预览正文基础字重；更强字重用于 **加粗**/strong/b 与各级标题，随基础字重动态联动（见 app.js） */
   --preview-weight: 400;
   --preview-bold-weight: 700;
+  /* 正文左右边距（issue #112）：由设置面板「正文边距」滑块写入 :root（16–800px，默认 32）。
+     「最大宽度」设置项已并入（2026-12-15）：调大边距即等效限制正文宽度——宽窗口下两侧
+     留白对称增大；使用处（下方三处 padding）用 min() 内建封顶（窗口不够宽时边距自动收敛，
+     保证正文最窄 480px 不塌陷）。
+     --wysiwyg-line-inset 指向它，让 WYSIWYG 行留白与阅读态 padding 统一联动；下方所有
+     var(--wysiwyg-line-inset, 32px) 的 32px 回退字面串保留（无此变量时的安全兜底 + 测试锚点）。 */
+  --preview-padding: 32px;
+  --wysiwyg-line-inset: var(--preview-padding, 32px);
 }
 
 /* ========== 默认（浅色） ========== */
@@ -510,10 +518,11 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  padding: 0 8px;
-  height: 30px;
-  min-height: 30px;
-  max-height: 30px;
+  /* issue #112：标题栏加高、菜单离边界更远；高度三处联动，胶囊垂直居中自动适配 */
+  padding: 0 12px;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
   border-bottom: 1px solid var(--border-color);
   -webkit-app-region: drag;
   position: relative;
@@ -766,7 +775,7 @@ body {
 
 .window-btn {
   width: 32px;
-  height: 30px;
+  height: 38px;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -977,7 +986,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 8px 16px;
   font-size: calc(var(--ui-font-size) * 0.9231);
   color: var(--text-primary);
   cursor: pointer;
@@ -1094,6 +1103,41 @@ body {
   color: var(--text-secondary);
   opacity: 0.7;
   font-family: var(--font-mono, monospace);
+}
+
+/* 带第二行说明的命令项（数学公式：提示输入 \ 唤起 KaTeX 命令补全）：
+   仅 has-desc 项换行，desc 独占整行；无 desc 项仍是 label + hint 单行 flex */
+.slash-item.has-desc {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.slash-desc {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 3px;
+  font-size: calc(var(--ui-font-size) * 0.7692);
+  color: var(--text-secondary);
+  opacity: 0.75;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+/* 结构插入下拉 / 右键子菜单的「数学公式」第二行说明：与 slash-desc 同款对齐 */
+.dropdown-item.has-desc,
+.context-menu-item.has-desc {
+  flex-wrap: wrap;
+  align-items: baseline;
+  white-space: normal;
+}
+.menu-desc {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 3px;
+  font-size: calc(var(--ui-font-size) * 0.7692);
+  color: var(--text-secondary);
+  opacity: 0.75;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 /* 面板底部「管理命令排序」入口 */
@@ -1482,6 +1526,154 @@ body {
   color: var(--text-primary);
 }
 
+/* 标签页列表面板（Chrome「搜索标签页」同款）：入口按钮 + fixed 浮层。
+   浮层必须 fixed——.tab-bar-wrapper overflow:hidden 会把 absolute 子元素垂直裁掉。
+   left/top/right 由 tab-list.js 打开时按按钮 rect 计算。 */
+.tab-list-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-secondary) 82%, var(--text-primary));
+  cursor: pointer;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 0.15s, color 0.15s;
+  -webkit-app-region: no-drag;
+  margin-left: 2px;
+}
+
+.tab-list-btn:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.tab-list-panel {
+  position: fixed;
+  z-index: 2000;
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 项目无通用 .hidden 规则（各组件自己配对），面板必须显式配对——
+   否则 display:flex 压过 hidden 语义，面板带着搜索框常驻标签栏（2026-12-18 用户反馈） */
+.tab-list-panel.hidden {
+  display: none;
+}
+
+.tab-list-panel input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  outline: none;
+}
+
+.tab-list-panel input:focus {
+  border-color: var(--accent-color);
+}
+
+.tab-list-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.tab-list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  /* title 属性展示全路径（悬停），行内只显示相对目录避免溢出 */
+  min-width: 0;
+}
+
+.tab-list-item:hover,
+.tab-list-item.selected {
+  background: var(--bg-secondary);
+}
+
+.tab-list-item.active {
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+}
+
+.tab-list-name {
+  color: var(--text-primary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.tab-list-modified {
+  color: var(--accent-color);
+}
+
+.tab-list-dir {
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 0.8462);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.tab-list-close {
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: calc(var(--ui-font-size) * 1.0769);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s, background-color 0.12s;
+}
+
+/* 行悬停或键盘选中态时才显 ×（避免视觉噪音）；触屏无 hover 概念，保持可用性兜底 */
+.tab-list-item:hover .tab-list-close,
+.tab-list-item.selected .tab-list-close {
+  opacity: 1;
+}
+
+.tab-list-close:hover {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.tab-list-empty {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: calc(var(--ui-font-size) * 0.9231);
+}
+
 .tab {
   display: flex;
   align-items: center;
@@ -1523,9 +1715,45 @@ body {
 
 .tab.modified .tab-name::after { content: " *"; color: var(--accent-color); }
 
-/* 拖拽排序视觉反馈 */
-.tab.dragging { opacity: 0.4; }
-.tab.drag-over { border-left: 2px solid var(--accent-color); }
+/* 拖拽排序视觉反馈（2026-12-17 Chrome 统一模型）：拖拽激活即 position:fixed 浮动
+   （tabs.js 注入内联样式），抬升阴影让它读作「被抓在手里」。禁用 opacity——
+   WebView2 下 opacity 合成层会让文字重影发虚（2026-12-16 用户反馈），保持不透明。 */
+.tab.dragging {
+  position: relative;
+  z-index: 100;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: none;
+}
+/* ⚠️ 不要给拖拽落点加 border 指示条（旧 .drag-over 系已退役）：border 会改变
+   标签布局宽度 → 后续标签整体位移 → 下一帧落点判定又变 → 来回振荡（2026-12-17
+   用户反馈的抖动根因）。落点指示由空位预览 + 虚线框占位承担。 */
+/* 落点虚线框占位（2026-12-17 用户要求）：空位预览撑开时显示在空位处（gapW 宽），
+   明确指示松手落点；移出栏带/撕离候选（P=null）时空位合拢、虚线框淡出。
+   绝对定位挂在 .tab-bar-wrapper 上，不参与 flex 布局（否则又会改布局引发抖动）；
+   几何由 tabs.js 按激活时冻结的闭槽槽位基准写入 inline left/top/width/height。 */
+#tab-drop-placeholder {
+  position: absolute;
+  border: 2px dashed var(--accent-color);
+  border-radius: 6px;
+  background-color: var(--accent-subtle, rgba(96, 146, 255, 0.10));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 90; /* 低于被拖标签（inline z-index 10000），高于普通标签内容 */
+  transition: opacity 120ms ease;
+}
+#tab-drop-placeholder.active { opacity: 1; }
+/* 拖离标签栏（撕离候选，超过 24px 阈值）：不透明强视觉——强调色描边 + 深阴影；
+   tabs.js 保持 position:fixed 浮动跟随鼠标（含纵向），明确示意「已脱离标签栏，
+   松手开新窗」。同样禁用 opacity（文字重影）。 */
+.tab.drag-detach {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  outline: 2px solid var(--accent-color);
+  outline-offset: -1px;
+}
+/* 拖拽期间其余标签（含 + 按钮）的补齐/挤开位移过渡——被拖标签自身排除
+   （它的 transform 是逐帧跟随，过渡会拖影）；drag-active 由 tabs.js 挂摘 */
+#tab-bar.drag-active .tab:not(.dragging),
+#tab-bar.drag-active #btn-add-tab { transition: transform 170ms ease; }
 
 /* 外部文件已变更待处理：标签左侧琥珀色圆点（与未保存的 * 区分） */
 .tab.external-change::before {
@@ -2318,7 +2546,9 @@ body.is-resizing-row .outline-sidebar { transition: none !important; }
 .preview-content {
   flex: 1;
   min-height: 0;
-  padding: 16px 24px;
+  /* 正文边距（issue #112）：左右由 --preview-padding 驱动；回退 24=分屏态原值 */
+  /* 左右边距封顶：min(设定边距, 保内容最窄 480px 所允许的最大边距)，窗口过窄时自动收敛 */
+  padding: 16px min(var(--preview-padding, 24px), max(24px, calc((100% - 480px) / 2)));
   overflow-y: auto;
   background-color: var(--preview-bg);
   font-family: var(--font-preview);
@@ -2423,12 +2653,6 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 }
 
 .large-file-banner-dont-remind:hover { background: rgba(255, 255, 255, 0.2); }
-
-.preview-content.max-width-active {
-  flex: none;
-  width: 100%;
-  height: 100%;
-}
 
 .scroll-top-btn {
   position: absolute;
@@ -3447,6 +3671,22 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
   opacity: 1;
 }
 
+/* issue #119：选中字数（编辑器/预览选中文本时显示，无选中 hidden）。
+   强调色 + 轻底以区别于常规统计；hidden 切换无过渡（display:none 不可过渡），淡入走 keyframes */
+#selection-count {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+  border-radius: 3px;
+  padding: 0 6px;
+  white-space: nowrap;
+  animation: selcount-in 120ms ease-out;
+}
+
+@keyframes selcount-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 6px; }
@@ -3455,14 +3695,17 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .editor-container.preview-mode .editor-pane,
 .editor-container.preview-mode .resizer { display: none; }
 .editor-container.preview-mode .preview-pane { flex: 1; }
-.editor-container.preview-mode .preview-content { padding: 32px; }
+/* 正文边距（issue #112）：左右由 --preview-padding 驱动（默认 32=现状），上下保持 32 */
+/* 左右边距封顶：min(设定边距, (100%-480px)/2)，窗口不够宽时边距自动收敛、正文不塌陷 */
+.editor-container.preview-mode .preview-content { padding: 32px min(var(--preview-padding, 32px), max(24px, calc((100% - 480px) / 2))); }
 
 /* 所见即所得（Typora 式）：编辑器与预览同屏，渲染层盖在文本层之上。
    阶段1 已建立容器态 + 块级遮罩（光标所在块显源码、其余块显示渲染结果）。 */
 .editor-container.wysiwyg-mode .resizer { display: none; }
 .editor-container.wysiwyg-mode .editor-pane { flex: 1 1 100%; min-width: 0; }
 .editor-container.wysiwyg-mode .preview-pane { display: none; }
-.editor-container.wysiwyg-mode .preview-content { padding: 32px; }
+/* 正文边距（issue #112）：左右由 --preview-padding 驱动（默认 32=现状），上下保持 32 */
+.editor-container.wysiwyg-mode .preview-content { padding: 32px min(var(--preview-padding, 32px), max(24px, calc((100% - 480px) / 2))); }
 /* 水平边距与阅读模式一致：阅读模式 #preview 是 padding:32px（preview-mode 规则），
    所见即所得的内容流在 CM 行里，给每行（源码态 + 遮罩态）同样的 32px 左右留白，
    两种状态切换时内容不水平跳动。 */
@@ -8667,6 +8910,25 @@ select option {
 .insert-image-dialog {
   max-width: 480px;
 }
+/* 插入链接：协议下拉收窄（2026-12-16 用户反馈）。
+   .form-field input[type="text"] 的 width:100% 会把 Select 的展示 input 拉满整行，
+   这里恢复组件默认「跟随内容」宽度，只保住 https:// 字面量可读即可。 */
+.insert-link-dialog .select-component-input {
+  width: auto;
+  min-width: 0;
+  max-width: 84px;
+}
+/* 弹框内容固定两行字段：min-height 260px 即可——下拉展开面板是浮层（盖在 footer 上方），
+   真机探针实测面板底缘距弹框顶 254px，260px 弹框（底缘 510 > 504）仍完整容纳面板。
+   内容区必须 overflow:visible 而非 hidden/auto——面板底缘会越过 content 边界几像素，
+   hidden/auto 都会把 http:// 行裁掉一截；visible 不产生滚动条，
+   最终裁剪边界回到 .dialog 自身的 overflow:hidden。 */
+.insert-link-dialog {
+  min-height: 260px;
+}
+.insert-link-dialog .dialog-content {
+  overflow: visible;
+}
 
 /* ====== Toast Notification ====== */
 #toast-container {
@@ -9061,3 +9323,15 @@ body.custom-bg-active #preview {
   -webkit-user-select: none;
   pointer-events: none;
 }
+
+/* KaTeX 命令补全弹层：show-hint 默认 z-index:10 会被 slash 面板（1200）/提示条盖住。
+   追加在文件末尾，避免命中 view-mode-wysiwyg 的 quote 重言簇字符窗口断言。 */
+body .CodeMirror-hints {
+  z-index: 1201;
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #222);
+  border: 1px solid var(--border-color, #ccc);
+  box-shadow: var(--shadow-md, 2px 3px 5px rgba(0,0,0,.2));
+}
+body .CodeMirror-hint { color: inherit; }
+body li.CodeMirror-hint-active { background: var(--accent-color, #08f); color: #fff; }

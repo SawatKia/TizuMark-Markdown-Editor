@@ -199,6 +199,31 @@
 
           this.handlePreviewLinkClick(link);
         }, true);
+
+        // 2026-11-28 全局外链兜底：更新说明弹窗（#update-notes-body）等非预览区域的
+        // markdown 链接之前无人拦截，Tauri WebView 默认同窗口导航 → 整个软件跳成网页。
+        // 捕获阶段先于业务 handler 拿到事件；排除 #preview（上面已专门处理，防双开）
+        // 与 wysiwyg 遮罩（其 mousedown 已调 handlePreviewLinkClick，防双开）。
+        // 只接管「会令 WebView 导航成网页」的链接：http(s)/mailto/tel + 相对链接（绝对化后
+        // 交系统浏览器）；# 锚点、带 download 的程序化链接（export.js 的 blob: 下载）、
+        // 其他非导航协议（blob:/data:/javascript: …）一律放行——否则 preventDefault 会
+        // 掐掉浏览器原生下载，且架构上任何新增的功能性 <a href> 都会被误拦。
+        document.addEventListener('click', (e) => {
+          const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+          if (!a) return;
+          if (this.preview && this.preview.contains(a)) return;
+          if (a.closest('.wysiwyg-block-mask')) return;
+          if (a.hasAttribute('download')) return; // 程序化下载链接：preventDefault 会取消下载
+          const href = a.getAttribute('href') || '';
+          if (!href || href.startsWith('#')) return;
+          // 白名单协议；无 scheme 的相对路径按相对链接接管（协议相对 //host/path 亦归此类）。
+          if (!/^(https?:|mailto:|tel:)/i.test(href) && /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+          let abs = href;
+          try { abs = new URL(href, location.href).href; } catch (_) { /* 保留原值 */ }
+          e.preventDefault();
+          e.stopPropagation();
+          this.openExternal(abs);
+        }, true);
       },
       // 预览链接统一分派（阅读模式与所见即所得遮罩共用）：
       //   #锚点 → 滚动到目标并闪显；http(s) → 系统浏览器；.md → 打开标签页；mailto/tel → location。
@@ -236,8 +261,17 @@
             return;
           }
   
-          if (isMarkdownLink(href)) {
+          // 先解码再判断：中文文件名会被渲染成百分号编码，# 有时也会变成 %23。
+          // 解码后必须把 #锚点 从文件名里切开，否则会去打开「中文.md#模块」。
+          const decodedHref = this.normalizeLinkHref(href);
+          const docLink = splitDocHref(decodedHref);
+          const fileHref = docLink.path;
+          const fragment = docLink.fragment;
+          if (isMarkdownLink(decodedHref)) {
             try {
+              const revealFragment = async () => {
+                if (fragment) await this._revealDocFragment(fragment);
+              };
               if (href.startsWith('http://') || href.startsWith('https://')) {
                 const resp = await fetch(href);
                 if (resp.ok) {
@@ -253,45 +287,47 @@
                 // 直接读取文件（不要 fetch webview 源，否则会被 SPA 回退返回 index.html）。
                 const tab = this.activeTab;
                 if (tab && tab.filePath) {
-                  const normHref = this.normalizeLinkHref(href);
                   // 简单文件名链接：可能是 bundled 资源（demo.md / guide.md 等，dev 项目根 /
                   // prod 资源目录）。先 read_bundled_file 探针——命中走 _openBundledFile
                   // （isBundled=true，否则 processImages 不启用 read_bundled_image_as_base64
                   // 回退，demo.md 内相对图片会显示失败框）；未命中（用户自己的笔记）再走下方
-                  // 本地路径，行为不变。
-                  if (!/[\/\\]/.test(normHref)) {
+                  // 本地路径，行为不变。探针只用文件名，不含 #锚点。
+                  if (!/[\/\\]/.test(fileHref)) {
                     try {
-                      const probe = await TauriApi.readBundledFile({ filename: normHref });
+                      const probe = await TauriApi.readBundledFile({ filename: fileHref });
                       const probeContent = probe && typeof probe === 'object' ? probe.content : probe;
                       if (probeContent && !probeContent.trim().startsWith('<!DOCTYPE') && !probeContent.trim().startsWith('<html')) {
-                        const probePath = probe && typeof probe === 'object' ? probe.path : normHref;
-                        await this._openBundledFile(href, probeContent, probePath);
+                        const probePath = probe && typeof probe === 'object' ? probe.path : fileHref;
+                        await this._openBundledFile(fileHref, probeContent, probePath);
+                        await revealFragment();
                         return;
                       }
                     } catch (_) { /* 非 bundled 资源，走下方本地路径 */ }
                   }
-                  const targetPath = resolveDocPath(tab.filePath, normHref);
+                  const targetPath = resolveDocPath(tab.filePath, fileHref);
                   const existingIndex = this.tabs.findIndex(t => t.filePath === targetPath);
                   if (existingIndex !== -1) {
-                    this.switchTab(existingIndex);
+                    await this.switchTab(existingIndex);
+                    await revealFragment();
                     return;
                   }
                   const content = await this.readFileNormalized(targetPath);
                   const name = targetPath.split(/[/\\]/).pop();
-                  this.addTab(name, content, targetPath);
+                  await this.addTab(name, content, targetPath);
                   this.activeTab.savedContent = content;
                   this.updateTabDisplay();
+                  await revealFragment();
                   return;
                 }
                 // 无活动文件（如「使用说明」等打包资源 Tab）：
                 // 1) 绝对路径链接（D:\... / D:/... / /...）直接用 Rust read_file 读取，不要走 fetch/URL；
                 // 2) 相对打包资源（如 demo.md）走专用命令 read_bundled_file，dev/prod 都能找到。
-                const normHref = this.normalizeLinkHref(href);
-                if (/^[a-zA-Z]:[\\/]/.test(normHref) || normHref.startsWith('/')) {
+                if (/^[a-zA-Z]:[\\/]/.test(fileHref) || fileHref.startsWith('/')) {
                   try {
-                    const content = await this.readFileNormalized(normHref);
+                    const content = await this.readFileNormalized(fileHref);
                     if (content && !content.trim().startsWith('<!DOCTYPE') && !content.trim().startsWith('<html')) {
-                      await this._openBundledFile(href, content, normHref);
+                      await this._openBundledFile(fileHref, content, fileHref);
+                      await revealFragment();
                       return;
                     }
                   } catch (err) {
@@ -303,15 +339,16 @@
                 // 相对打包资源（demo.md / screenshots/* 等）：read_bundled_file 在 dev 模式
                 // 回退到项目根读取，prod 模式从资源目录读取，统一入口。
                 try {
-                  const result = await TauriApi.readBundledFile({ filename: normHref });
+                  const result = await TauriApi.readBundledFile({ filename: fileHref });
                   // 返回 { content, path }：path 是实际读取到的本地路径，
                   // dev 模式 = 项目根（D:/project/tizu-mark/demo.md），
                   // 生产 = 资源目录（C:/Program Files/.../resources/demo.md）。
                   // 用它设 tab.filePath，让 demo.md 内的相对图片能按真实目录解析。
                   const content = result && typeof result === 'object' ? result.content : result;
-                  const realPath = result && typeof result === 'object' ? result.path : normHref;
+                  const realPath = result && typeof result === 'object' ? result.path : fileHref;
                   if (content && !content.trim().startsWith('<!DOCTYPE') && !content.trim().startsWith('<html')) {
-                    await this._openBundledFile(href, content, realPath);
+                    await this._openBundledFile(fileHref, content, realPath);
+                    await revealFragment();
                     return;
                   }
                 } catch (err) {
@@ -319,10 +356,10 @@
                   this.reportError('openLink', { params: { href }, error: err });
                 }
               } else {
-                const resp = await fetch(href);
+                const resp = await fetch(fileHref);
                 if (resp.ok) {
                   const content = await resp.text();
-                  const name = href.split(/[/\\]/).pop();
+                  const name = fileHref.split(/[/\\]/).pop();
                   this.addTab(name, content, null);
                   this.activeTab.savedContent = content;
                   this.updateTabDisplay();
@@ -337,17 +374,55 @@
           }
   
           if (href.startsWith('mailto:') || href.startsWith('tel:')) {
-            window.location.href = href;
+            // 2026-11-28：location.href/mailto 在 Tauri WebView 里是同窗口导航，
+            // 一律改走系统默认浏览器（shell.open），绝不让软件窗口跳走。
+            this.openExternal(href);
             return;
           }
   
+          // 2026-11-28：兜底分支同样只走系统浏览器（openExternal 内部已处理失败提示），
+          // 不再 window.open——那会在 Tauri 下开应用内 WebView 窗口。
+          this.openExternal(href);
+      },
+      // 跨文档链接打开后，按 #锚点 定位到目标标题。
+      // 所见即所得走遮罩行号；阅读/源码按标题 id 对上源码行，并滚动预览。
+      async _revealDocFragment(fragment) {
+        if (!fragment) return;
+        let id = fragment;
+        try { id = decodeURIComponent(fragment); } catch (_) { /* 已是明文则保持 */ }
+        if (!id) return;
+        if (this.viewMode === 'wysiwyg' && this._wysiwygScrollToAnchor) {
+          this._wysiwygScrollToAnchor(id);
+          return;
+        }
+        let line = null;
+        try {
+          const content = this.cm ? this.cm.getValue() : '';
+          const headings = (typeof Outline !== 'undefined' && Outline.extractHeadings)
+            ? Outline.extractHeadings(content, { headingToId: (t) => this.headingToId(t) })
+            : [];
+          const hit = headings.find((h) => h.id === id);
+          if (hit) line = hit.line;
+        } catch (_) { /* 标题抽取失败则只尝试预览 DOM */ }
+        if (line != null && this.cm) {
+          this.cm.setCursor({ line, ch: 0 });
           try {
-            if (!await TauriApi.shellOpen(href)) {
-              window.open(href, '_blank', 'noopener,noreferrer');
-            }
-          } catch (err) {
-            window.open(href, '_blank', 'noopener,noreferrer');
-          }
+            const targetTop = this.cm.heightAtLine(line, 'local') - 80;
+            this.cm.scrollTo(0, Math.max(0, targetTop));
+          } catch (_) { /* 编辑器尚未布局时跳过滚动 */ }
+        }
+        if (!this.preview || !id) return;
+        let target = null;
+        try { target = this.preview.querySelector('#' + CSS.escape(id)); } catch (_) { return; }
+        if (!target) return;
+        const previewHeight = this.preview.clientHeight;
+        const targetRect = target.getBoundingClientRect();
+        const previewRect = this.preview.getBoundingClientRect();
+        const top = targetRect.top - previewRect.top + this.preview.scrollTop
+                  - (previewHeight / 2) + (targetRect.height / 2);
+        this.preview.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        target.classList.add('footnote-flash');
+        setTimeout(() => target.classList.remove('footnote-flash'), 1300);
       },
       showImageLightbox(src) {
         this.showLightbox(src, 'image');
@@ -594,11 +669,30 @@
       },
       initInsertDialogs() {
         // Insert Link dialog
+        // 协议下拉（2026-12-16 用户要求）：http/https 前缀做成下拉框，输入框只填域名/IP/路径。
+        // 选项 label 即字面前缀（无需 i18n）；fallback 'https://' 兜底 mock 环境。
+        const schemeHost = document.getElementById('insert-link-scheme');
+        if (schemeHost) {
+          this._linkSchemeSelect = new Select(schemeHost, {
+            value: 'https://',
+            t: this.t.bind(this),
+            ariaLabelKey: 'linkUrl',
+            optionsProvider: () => ([
+              { value: 'https://', label: 'https://' },
+              { value: 'http://', label: 'http://' },
+            ]),
+          });
+        }
         document.getElementById('insert-link-ok').addEventListener('click', () => {
           const text = document.getElementById('insert-link-text').value.trim();
-          const url = document.getElementById('insert-link-url').value.trim();
-          if (!url) return;
-          const linkText = this.escapeMdText(text || url);
+          const rawUrl = document.getElementById('insert-link-url').value.trim();
+          if (!rawUrl) return;
+          // 用户已自带协议（粘贴完整 URL / mailto: 等）原样使用，避免双前缀；
+          // 否则拼上所选协议前缀
+          const url = /^[a-z][a-z0-9+.-]*:/i.test(rawUrl)
+            ? rawUrl
+            : (this._linkSchemeSelect ? this._linkSchemeSelect.getValue() : 'https://') + rawUrl;
+          const linkText = this.escapeMdText(text || rawUrl);
           const safeUrl = String(url).replace(/\\/g, '\\\\').replace(/\)/g, '\\)');
           const sel = this.cm.getSelection();
           if (sel) {
@@ -685,11 +779,14 @@
         const sel = this.cm.getSelection();
         document.getElementById('insert-link-text').value = sel || '';
         document.getElementById('insert-link-url').value = '';
-        // Clipboard URL detection
+        if (this._linkSchemeSelect) this._linkSchemeSelect.setValue('https://', true);
+        // Clipboard URL detection：完整 URL 拆协议进下拉，输入框只留域名/路径（与下拉口径一致）
         try {
           navigator.clipboard.readText().then(text => {
-            if (text && (text.startsWith('http://') || text.startsWith('https://'))) {
-              document.getElementById('insert-link-url').value = text;
+            const m = /^(https?:\/\/)(.+)$/i.exec((text || '').trim());
+            if (m) {
+              if (this._linkSchemeSelect) this._linkSchemeSelect.setValue(m[1].toLowerCase(), true);
+              document.getElementById('insert-link-url').value = m[2];
               const textInput = document.getElementById('insert-link-text');
               if (!textInput.value) {
                 textInput.placeholder = this.t('linkAutoDetected');

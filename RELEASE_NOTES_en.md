@@ -1,43 +1,45 @@
-> [!IMPORTANT]
-> **⚠️ v1.2.5 / v1.2.6 users: these two versions CANNOT update in-app (updater defect). Please download and reinstall this version manually.**
->
-> After installing v1.2.7, in-app updates work normally again — no more manual downloads needed for future releases.
->
-> - Gitee release page: https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/tag/v1.2.7
-> - GitHub release page: https://github.com/tizuio/TizuMark-Markdown-Editor/releases/tag/v1.2.7
->
-> **Note**: Install over your existing setup — settings, sessions and documents are all preserved.
-
 ## ⬇️ Download
 
-> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.7_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64-setup.exe)
+> **🏆 Recommended for most users:** [⬇ TizuMark_1.2.9_x64-setup.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64-setup.exe)
 >
-> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.7_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64_en-US.msi)
+> **🛠 Enterprise/bulk deployment:** [⬇ TizuMark_1.2.9_x64_en-US.msi](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64_en-US.msi)
 >
-> **📦 Portable (no install):** [⬇ TizuMark_1.2.7_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.7/TizuMark_1.2.7_x64.exe)
+> **📦 Portable (no install):** [⬇ TizuMark_1.2.9_x64.exe](https://gitee.com/tizu/TizuMark-Markdown-Editor/releases/download/v1.2.9/TizuMark_1.2.9_x64.exe)
 
 ### Package Comparison
 
 | Package | Audience | Notes |
 |---------|---------|------|
 | ⭐ **NSIS installer (.exe)** — **Recommended** | Most Windows users | Traditional setup wizard: custom install path, desktop shortcut, file association. |
-| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.7_x64_en-US.msi /qn`). |
+| **MSI installer (.msi)** | Enterprise IT admins | Standard Windows Installer: group policy deployment, silent install (`msiexec /i TizuMark_1.2.9_x64_en-US.msi /qn`). |
 | **Portable (.exe)** | Portable-use lovers | Single file, no installation, no registry writes. |
 
 ---
 
-## ✨ v1.2.7 Changelog
+## ✨ v1.2.9 Changelog
 
-### New
+### Added
 
-- (none)
+- Tab list panel: click the list button on the tab bar or press Ctrl+Shift+B to fuzzy-search open tabs by name/folder, switch with ↑↓+Enter, close inline with ×, hover for the full path.
+- Selection word count: selecting text in the editor or preview now shows "selected characters" in the status bar, including per-cursor counts for multi-selection.
+- Insert-link dialog gains a scheme dropdown (http / https custom dropdown).
+- Custom body padding setting (merged into max-width; auto-converges when the window is too narrow).
 
 ### Improved
 
-- (none)
+- Tab dragging rebuilt: the dragged tab follows the cursor smoothly without jitter, a dashed placeholder marks the drop slot, and it settles smoothly on release. Dragging a tab out of the tab bar and dropping opens it in a new window (Chrome-style; copies by default, Ctrl+drag moves).
+- No more white flash on first frame in dark mode.
+- The loading top bar stays usable while exporting.
 
 ### Fixed
 
-- Fixed in-app "Download update" completely broken: the update check found new versions but clicking download failed instantly (the updater disk-cache feature introduced in v1.2.5 read the wrong metadata field name `rawJson`; v1.2.5 and v1.2.6 are both affected).
+- Cross-document links like "file.md#anchor" no longer glue the anchor into the file name: non-ASCII file names open correctly and jump to the matching heading.
+- Chinese IME: the first space after composing no longer fails to commit.
+- IME candidate window is re-anchored after the window is moved or resized.
+- Switching views repeatedly no longer loses position: the collapsed preview pane restores by reading anchor.
+- Reload keeps your reading position, and WYSIWYG overlay failures are fixed.
+- A "|" inside inline math is no longer mistaken for a table column separator.
+- KaTeX completion: Tab no longer breaks globally when there is no placeholder to jump to.
+- PDF export no longer changes code-block fonts (fonts are re-injected on export).
 
-> If you run into any issues, feel free to join our QQ group: 1035294939
+> Questions? Join QQ group: 1035294939

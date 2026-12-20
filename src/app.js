@@ -36,6 +36,8 @@ class MarkdownEditor {
     this.cm = null;
     this.workspaceFolder = null;
     this.expandedFolders = new Set();
+    // 按文件夹保存的标签会话：key 用 _pathKey(folderPath)，value = {tabs, activeFilePath, emptyTabs, expandedFolders}
+    this.folderSessions = {};
     // 文件树右键菜单状态（合并自 PR #36）：_fileTreeCtx 为当前右键/点击目标 {path, isDir, nodeEl}；
     // _fileClipboard 为剪切/复制状态 {op:'cut'|'copy', path, isDir}，粘贴时据此调用 move/copy
     this._fileTreeCtx = null;
@@ -84,10 +86,12 @@ class MarkdownEditor {
     this.statusText = document.getElementById('status-text');
     this.cursorPosition = document.getElementById('cursor-position');
     this.wordCountEl = document.getElementById('word-count');
+    this.selectionCountEl = document.getElementById('selection-count'); // issue #119 选中字数
     this.previewWordCountEl = document.getElementById('preview-word-count');
     this.lineCountEl = document.getElementById('line-count');
 
     this.initEditor();
+    this.initImeAnchor();   // issue #113：窗口移动/缩放后 WebView2 IME 重锚护栏（仅 Windows）
     this.applyShortcuts();
     this.initEventListeners();
     this.initResizer();
@@ -116,6 +120,7 @@ class MarkdownEditor {
     this.initInsertDialogs();
     this.initImagePaste();
     this.initTabScroll();
+    this.initTabList(); // 标签页列表面板（Chrome 搜索标签页同款，Ctrl+Shift+A）
     this.loadTheme();
     this.applySplitterRatio();
     if (typeof TMExtensions !== 'undefined') TMExtensions.init(this);
@@ -123,6 +128,7 @@ class MarkdownEditor {
     this.applyViewMode();
     this.updateMaximizeIcon();
     this.updateWordCount();
+    this._initSelectionCountListener(); // issue #119：预览区选中字数（编辑器路径走 cursorActivity）
     // 多窗口：分离窗口不自动检查更新（反目标：每个分离窗口 5s 后各弹一份更新框）；
     // 菜单手动「检查更新」保留（installUpdate 已拒分离窗口执行）。
     if (!(window.__tizumarkBoot && window.__tizumarkBoot.detached)) {
@@ -427,6 +433,7 @@ Object.assign(MarkdownEditor.prototype, TMFont.mixin);
 Object.assign(MarkdownEditor.prototype, TMShortcuts.mixin);
 Object.assign(MarkdownEditor.prototype, TMEditorCore.mixin);
 Object.assign(MarkdownEditor.prototype, TMTabs.mixin);
+Object.assign(MarkdownEditor.prototype, TMTabList.mixin);
 Object.assign(MarkdownEditor.prototype, TMFind.mixin);
 Object.assign(MarkdownEditor.prototype, TMMiscUI.mixin);
 Object.assign(MarkdownEditor.prototype, TMFiles.mixin);
@@ -440,6 +447,7 @@ Object.assign(MarkdownEditor.prototype, TMSlash.mixin);
 Object.assign(MarkdownEditor.prototype, TMEmptyHint.mixin);
 Object.assign(MarkdownEditor.prototype, TMWysiwyg.mixin);
 Object.assign(MarkdownEditor.prototype, TMLifecycle.mixin);
+Object.assign(MarkdownEditor.prototype, TMImeAnchor.mixin);
 Object.assign(MarkdownEditor.prototype, TMToolbar.mixin);
 Object.assign(MarkdownEditor.prototype, TMAutosave.mixin);
 Object.assign(MarkdownEditor, TMExport.statics);
@@ -490,7 +498,8 @@ function initEula() {
     if (gplLink) {
       gplLink.addEventListener('click', (e) => {
         e.preventDefault();
-        window.open('https://www.gnu.org/licenses/gpl-3.0.html', '_blank');
+        // 2026-11-28：一律系统浏览器（window.open 在 Tauri 下会开应用内 WebView 窗口）
+        this.openExternal('https://www.gnu.org/licenses/gpl-3.0.html');
       });
     }
 
@@ -554,7 +563,17 @@ window.addEventListener('DOMContentLoaded', async () => {
             // 已断连的 target 不会再有尺寸变化回调，此处是唯一能感知的时机；
             // prune 侧 sweep 兜底（正常路径元素替换时走这里卸载）
             if (!el.isConnected) { codeScrollRO.unobserve(el); roTargets.delete(el); continue; }
-            el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            // 2026-11-28 实时预览报错修复：RO 回调里同步写被观察元素自身的 overflowY 会
+            // 改变 content-box 宽度（滚动条出现/消失）→ 同帧二次投递 → 浏览器报
+            // `ResizeObserver loop completed with undelivered notifications`。
+            // ① 幂等：值未变则不排 rAF，避免无谓写入；② 样式写入移出 RO 回调到 rAF，
+            // 跨过本帧投递窗口。原谓词原文串保留（test/code-block-scroll.test.cjs 静态断言锚点）。
+            const nextOverflow = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            if (el.style.overflowY === nextOverflow) continue;
+            requestAnimationFrame(() => {
+              if (!el.isConnected) return;
+              el.style.overflowY = el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden';
+            });
           }
         })
       : null;
@@ -588,6 +607,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     await TauriApi.onEvent('close-requested', async () => {
       await window.editor.handleAppClose();
     });
+    // 登记本窗口已接管关闭：Rust 仅对已登记窗口 prevent_close 并等前端保存询问。
+    // 页面加载失败（dev-server 断连等）时这段 JS 根本不执行 → 未登记 → Rust 放行原生
+    // 关闭，避免错误页窗口永久关不掉。失败不阻塞启动（浏览器降级环境无 Tauri 运行时）。
+    try {
+      const own = TauriApi.currentWindow();
+      if (own && own.label) {
+        Promise.resolve(TauriApi.markCloseReady({ label: own.label })).catch(() => {});
+      }
+    } catch (_) { /* 非 Tauri 环境：无 CloseRequested 流程，无需登记 */ }
 
     // 托盘菜单「退出」：Rust 定向发 app-quit-requested 给主窗口，强制走退出路径的协调
     // （close-requested 会尊重 closeAction 设置——可能=最小化，与「退出」语义矛盾）。
