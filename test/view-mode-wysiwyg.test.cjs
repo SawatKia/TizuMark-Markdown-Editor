@@ -27,16 +27,16 @@ test('顶部视图模式为三钮，且文案已重命名为 阅读/源码/实�
   assert.match(html, /id="btn-view-edit"/, '缺少 btn-view-edit');
   assert.match(html, /id="btn-view-wysiwyg"/, '缺少 btn-view-wysiwyg（第三模式按钮）');
 
-  // 只在 .view-mode-tabs 容器内断言文案，避免误伤设置面板里的「预览」分区名等
-  const start = html.indexOf('class="view-mode-tabs"');
-  assert.ok(start > 0, '未找到 .view-mode-tabs 容器');
+  // 只在 #view-mode-menu（模式下拉菜单）内断言文案，避免误伤设置面板里的「预览」分区名等
+  const start = html.indexOf('id="view-mode-menu"');
+  assert.ok(start > 0, '未找到 #view-mode-menu 容器（模式下拉菜单）');
   const block = html.slice(start, html.indexOf('</div>', html.indexOf('btn-view-wysiwyg')) + 6);
-  assert.doesNotMatch(block, />\s*预览\s*<\/span>/, '模式按钮仍写「预览」，应改为「阅读」');
-  assert.doesNotMatch(block, />\s*编辑\s*<\/span>/, '模式按钮仍写「编辑」，应改为「源码」');
-  assert.match(block, />\s*阅读\s*<\/span>/);
-  assert.match(block, />\s*源码\s*<\/span>/);
-  // 2026-07-13：实时预览标注（beta）测试功能
-  assert.match(block, />\s*实时预览（beta）\s*<\/span>/);
+  assert.match(block, /id="btn-view-preview"[^>]*>\s*<svg[^>]*>[\s\S]*?<\/svg>\s*<span>阅读<\/span>/, '阅读项应为图标+文字「阅读」');
+  assert.match(block, /id="btn-view-edit"[^>]*>[\s\S]*?<span>源码<\/span>/, '源码项应为图标+文字「源码」');
+  assert.match(block, /id="btn-view-wysiwyg"[^>]*>[\s\S]*?<span>实时预览<\/span>/, '实时预览项文字应为「实时预览」（beta 已拆成角标并去掉文案里的括号标注）');
+  // beta 从文案里拆出来做成独立角标
+  assert.match(block, /class="beta-badge">beta<\/span>/);
+  assert.doesNotMatch(block, /实时预览（beta）/, 'beta 不应再写进按钮文案');
 
   assert.match(html, /data-mode="preview"/);
   assert.match(html, /data-mode="edit"/);
@@ -91,7 +91,7 @@ test('toggleViewMode 为三模式循环（阅读→源码→实时预览→阅�
   );
   const m = bundle.match(/toggleViewMode\(\)\s*\{([\s\S]*?)\n\s{6}\},/);
   assert.ok(m, '未找到 toggleViewMode 实现');
-  assert.match(m[1], /const order = \['preview',\s*'edit',\s*'wysiwyg'\]/, '循环顺序不是 阅读→源码→实时预览');
+  assert.match(m[1], /\['preview',\s*'edit',\s*'wysiwyg'\]/, '循环顺序不是 阅读→源码→实时预览');
   assert.match(m[1], /order\[\(cur \+ 1\) % order\.length\]/, '未按顺序取下一模式（无法循环）');
 });
 
@@ -296,7 +296,7 @@ test('遮罩生命周期正确：离开模式清理，不泄漏 mark', () => {
   assert.match(blk, /mark\.clear\(\)/, '未 clear mark（会泄漏）');
   assert.match(blk, /clearTimeout\(this\._wysiwygMaskTimer\)/, '未清理防抖定时器');
   const themeSrc = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'theme.js'), 'utf8');
-  const avIdx = themeSrc.indexOf('applyViewMode()');
+  const avIdx = themeSrc.indexOf('applyViewMode() {');
   assert.ok(avIdx > 0, '未找到 applyViewMode');
   assert.match(themeSrc.slice(avIdx, avIdx + 4000), /this\.clearWysiwygMasks\(\)/, 'applyViewMode 未清理遮罩');
 });
@@ -324,10 +324,11 @@ test('模式名由 i18n 统一提供：阅读/源码/实时预览（三钮全覆
   // 不得再对三钮用旧的 preview/edit 键
   assert.doesNotMatch(i18njs, /updateMenuText\('btn-view-(preview|edit)', t\('(preview|edit)'\)\)/,
     '三钮仍在用旧的 t(preview)/t(edit)');
-  // 原生 title 也换成简介（自定义 tooltip 为主，title 为无障碍/回退）
-  for (const key of ['viewModeReadTip', 'viewModeSourceTip', 'viewModeWysiwygTip']) {
-    assert.match(i18njs, new RegExp(`setTitle\\('btn-view-\\w+', t\\('${key}'\\)\\)`), `title 未用 ${key}`);
-  }
+  // 2026-12-20：原生 title 已彻底移除——原生 title 会与自定义气泡（#view-mode-tip）
+  // 双重弹出（一黑一白遮挡菜单项，用户截图反馈）；悬停简介由自定义气泡负责，
+  // 无障碍由菜单项自带的 aria-label 承担。i18n 不得再给三钮设任何原生 title。
+  assert.doesNotMatch(i18njs, /setTitle\('btn-view-\w+'/,
+    '不得给模式菜单项设原生 title（与自定义气泡双重弹出，2026-12-20 已移除）');
 });
 
 test('空行占位提示：wrap 类 + CSS 变量文案（data-hint 方案已被证伪）', () => {
@@ -1190,9 +1191,9 @@ test('渲染中指示：CSS spinner + 三语言 i18n key', () => {
   assert.match(css, /wysiwyg-rendering::before[\s\S]{0,300}animation: wysiwyg-mode-spin/, 'spinner 未接旋转动画');
   assert.match(css, /@keyframes wysiwyg-mode-spin/, '缺少旋转关键帧');
   const i18n = fs.readFileSync(path.join(ROOT, 'src', 'modules', 'i18n-data.js'), 'utf8');
-  const zh = i18n.indexOf("viewModeWysiwyg: '实时预览（beta）'");
-  const en = i18n.indexOf("viewModeWysiwyg: 'Live Preview (beta)'");
-  const es = i18n.indexOf("viewModeWysiwyg: 'Vista en vivo (beta)'", en + 10);
+  const zh = i18n.indexOf("viewModeWysiwyg: '实时预览'");
+  const en = i18n.indexOf("viewModeWysiwyg: 'Live Preview'");
+  const es = i18n.indexOf("viewModeWysiwyg: 'Vista en vivo'", en + 10);
   for (const [name, idx] of [['zh', zh], ['en', en], ['es', es]]) {
     assert.ok(idx > 0, '未找到 ' + name + ' 的 viewModeWysiwyg');
     assert.match(i18n.slice(idx, idx + 200), /viewModeWysiwygRendering: '[^']+'/, name + ' 缺 viewModeWysiwygRendering 文案');
