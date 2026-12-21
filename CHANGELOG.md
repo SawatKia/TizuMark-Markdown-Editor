@@ -4,13 +4,13 @@ All notable changes of this fork, newest first. One detailed file per round live
 
 Upstream's own release history is on the [original project's Releases page](https://github.com/tizuio/TizuMark-Markdown-Editor/releases). Versions follow [SemVer](https://semver.org/).
 
-## [1.7.0] - 2026-12-21
+## [1.6.1] - 2026-12-21
 
 - Synced with upstream PR #123: Mermaid 12.4.1 / ELK 1.0.2, `.mmd` / `.mermaid` files and `flowchart` fences, one-button view switch in the top bar, "Files / Opened documents" sidebar tabs (replaces the Ctrl+Shift+B tab list).
 - Fork features kept: Mermaid color themes and extensions, configurable lightbox controls (now in upstream's new lightbox window), autosave recovery.
 - Release workflow: pushing a `v*` tag builds and publishes the Windows installers.
 
-Details: [changelog/v1.7.0.md](changelog/v1.7.0.md)
+Details: [changelog/v1.6.1.md](changelog/v1.6.1.md)
 
 ## [1.6.0] - 2026-12-20
 

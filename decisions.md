@@ -98,7 +98,7 @@ First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See
 
 ## 2026-12-21
 
-Upstream sync of PR #123 (Mermaid 12.4.1 / ELK 1.0.2), released as `1.7.0`. See `changelog/v1.7.0.md`.
+Upstream sync of PR #123 (Mermaid 12.4.1 / ELK 1.0.2), released as `1.6.1` (the owner chose a patch number). See `changelog/v1.6.1.md`.
 
 ### 20. Installer keeps the small WebView2 bootstrapper
 - **Decision:** Do not take upstream's `webviewInstallMode: offlineInstaller`. The setup downloads WebView2 only when it is missing (Tauri's default).
