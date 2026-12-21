@@ -5,11 +5,12 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root,p), 'utf8');
 
-test('Windows installer embeds offline WebView2 runtime and retains file associations', () => {
+test('Windows installer keeps the small WebView2 bootstrapper (fork, decision 20) and retains file associations', () => {
   const config = JSON.parse(read('src-tauri/tauri.conf.json'));
   assert.equal(config.bundle.active, true);
   assert.equal(config.bundle.targets, 'all');
-  assert.deepEqual(config.bundle.windows.webviewInstallMode, {type:'offlineInstaller',silent:true});
+  // Fork: no offline WebView2 runtime in the installer (keeps setup.exe small; Windows 10/11 already ship WebView2)
+  assert.equal(config.bundle.windows.webviewInstallMode, undefined);
   assert.equal(config.bundle.windows.nsis.installMode, 'currentUser');
   assert.equal(config.bundle.windows.nsis.startMenuFolder, 'TizuMark');
   assert.ok(config.bundle.windows.nsis.languages.includes('SimpChinese'));

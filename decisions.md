@@ -96,6 +96,14 @@ First manual upstream sync (upstream v1.2.5 to v1.2.7), released as `1.4.0`. See
 - **Decision:** No third-party extension code is loaded. Release as `1.5.0` (new features, minor bump); release and install are approved.
 - **Why:** Loading outside code is a safety risk for an app that opens local files. `origin` stays pull-only (decision 14).
 
+## 2026-12-21
+
+Upstream sync of PR #123 (Mermaid 12.4.1 / ELK 1.0.2), released as `1.7.0`. See `changelog/v1.7.0.md`.
+
+### 20. Installer keeps the small WebView2 bootstrapper
+- **Decision:** Do not take upstream's `webviewInstallMode: offlineInstaller`. The setup downloads WebView2 only when it is missing (Tauri's default).
+- **Why:** With the offline runtime the Windows build grew from about 33 MB to about 600 MB. Windows 10/11 already include WebView2. The owner asked to keep the installer small.
+
 ## Known risks and open items
 
 - **Secrets in `CLAUDE.md`:** It still contains the upstream signing password and private-key path in plain text. Since this repo is public, those lines should be removed. Not done yet, because editing that file needs the user's approval.
