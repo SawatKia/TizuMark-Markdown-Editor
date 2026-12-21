@@ -51,7 +51,7 @@ test('Markdown flowchart and mmd fence aliases use same renderer', async () => {
     }};
     const md = ['```flowchart','flowchart LR','A --> B','```','','```mmd','flowchart TD','X --> Y','```','','```flowchart','LR','I --> J','```','','```flowchart','K --> L','```'].join('\n');
     await ed.addTab('alias.md', md, 'C:/work/alias.md');
-    assert.equal(ed.preview.querySelectorAll('.mermaid-container svg').length, 4, ed.preview.innerHTML);
+    assert.equal(ed.preview.querySelectorAll('.mermaid-container > svg').length, 4, ed.preview.innerHTML);
     const diagrams = [...ed.preview.querySelectorAll('.mermaid-container')];
     assert.ok(diagrams[2].dataset.code.startsWith('flowchart LR\n'));
     assert.ok(diagrams[3].dataset.code.startsWith('flowchart TD\n'));
