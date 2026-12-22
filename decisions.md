@@ -106,7 +106,7 @@ Upstream sync of PR #123 (Mermaid 12.4.1 / ELK 1.0.2), released as `1.6.1` (the 
 
 ## 2026-12-22
 
-Table resize feature (owner request): drag column and row edges in tables, text wraps to fit, plus two quick buttons (fit the visible width, fit the content). Code: `src/modules/table-resize.js`.
+Table resize feature (owner request): drag column and row edges in tables, text wraps to fit, plus two quick buttons (fit the visible width, fit the content). Code: `src/modules/table-resize.js`. Released as `1.6.2` (the owner chose a patch number). See `changelog/v1.6.2.md`.
 
 ### 21. Table sizes are view-only, kept per open tab
 - **Decision:** Column widths and row heights are not written into the Markdown file. They are kept in memory for each open tab, shared by Reading and Live preview, and cleared when the tab closes. A table is matched by its column count and header text. Tables with merged cells (grid tables) are skipped.
