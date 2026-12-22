@@ -32,6 +32,8 @@
   const I18N = {
     zh: {
       openedDocsTab: '已打开文档',
+      tableFitWidth: '表格适应显示区宽度（随窗口变化）',
+      tableFitContent: '表格适应内容（清除手动调整的尺寸）',
       openedDocsSearch: '搜索文件名称…',
       openedDocsNoMatch: '没有匹配的文档',
       openedDocsEmpty: '暂无打开的文档',
@@ -706,6 +708,8 @@
     },
     en: {
       openedDocsTab: 'Open documents',
+      tableFitWidth: 'Fit table to the visible width (follows the window)',
+      tableFitContent: 'Fit table to content (clear manual sizes)',
       openedDocsSearch: 'Search file names…',
       openedDocsNoMatch: 'No matching documents',
       openedDocsEmpty: 'No open documents',
@@ -1379,6 +1383,8 @@
     },
     es: {
       openedDocsTab: 'Documentos abiertos',
+      tableFitWidth: 'Ajustar la tabla al ancho visible (sigue a la ventana)',
+      tableFitContent: 'Ajustar la tabla al contenido (borrar tamaños manuales)',
       openedDocsSearch: 'Buscar archivos…',
       openedDocsNoMatch: 'No hay coincidencias',
       openedDocsEmpty: 'No hay documentos abiertos',

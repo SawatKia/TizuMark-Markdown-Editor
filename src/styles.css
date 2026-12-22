@@ -2914,6 +2914,63 @@ body[class*="preview-align-"] .editor-container.wysiwyg-mode .CodeMirror-line.wy
 .preview-content th[align="center"], .preview-content td[align="center"] { text-align: center; }
 .preview-content th[align="right"], .preview-content td[align="right"] { text-align: right; }
 
+/* 表格列宽/行高缩放（fork，2026-12-22，table-resize.js）：
+   阅读模式把表格包进 .tm-table-wrap（实时预览复用 .wysiwyg-table-wrap）作为定位锚；
+   拖单元格右缘调列宽、拖行下缘调行高；悬停表格时右上角出「适应宽度 / 适应内容」按钮。
+   wrap 收窄到网格宽（与 .wysiwyg-table-wrap 同理），表格的 1px 外框与滚动仍由 table 自己负责。 */
+.preview-content .tm-table-wrap { position: relative; width: fit-content; max-width: 100%; margin: 12px 0; }
+.preview-content .tm-table-wrap > table { margin: 0; }
+/* 有了手动列宽：列宽 = 首行单元格宽（含 padding/边框），文字在列内换行，长串也能断开 */
+.preview-content table.tm-table-sized th,
+.preview-content table.tm-table-sized td {
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.preview-content table.tm-table-sized code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-table-tools {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  box-sizing: border-box;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 7;
+}
+/* 实时预览：工具条落在表格上方 24px 留白带（列轨道）右端，压在轨道之上 */
+.wysiwyg-table-wrap > .tm-table-tools { bottom: auto; top: 0; }
+.tm-table-resizable:hover > .tm-table-tools,
+.tm-table-tools:focus-within { opacity: 1; pointer-events: auto; }
+body.tm-table-resizing .tm-table-tools { opacity: 0; pointer-events: none; }
+.tm-table-tool-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.tm-table-tool-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.tm-table-tool-btn.active { background: var(--accent-subtle); color: var(--accent-color); }
+.tm-resize-col, .tm-resize-col * { cursor: col-resize !important; }
+.tm-resize-row, .tm-resize-row * { cursor: row-resize !important; }
+body.tm-table-resizing, body.tm-table-resizing * { user-select: none !important; }
+body.tm-table-resizing-col, body.tm-table-resizing-col * { cursor: col-resize !important; }
+body.tm-table-resizing-row, body.tm-table-resizing-row * { cursor: row-resize !important; }
+@media print { .tm-table-tools { display: none !important; } }
+
 /* md2 表格解析错误块：语法错误时替代表格显示，文档其余部分照常渲染 */
 .preview-content .md2-error {
   border: 1px solid var(--border-color);

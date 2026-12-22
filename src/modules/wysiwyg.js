@@ -2641,6 +2641,17 @@
         setRowHover(null); setColHover(-1);
       });
       wrap.addEventListener('mouseleave', () => { setRowHover(null); setColHover(-1); });
+      // 列宽/行高拖拽 + 适应宽度/内容按钮（fork，table-resize.js）：与阅读模式共用同一份
+      // 按标签页的尺寸状态；尺寸变化后合帧刷新 CM 行高测量（格编辑期间自动延后）。
+      if (typeof TMTableResize !== 'undefined') {
+        try {
+          TMTableResize.attach(wrap, tableEl, {
+            doc: self.activeTab,
+            t: (k) => self.t(k),
+            onLayoutChange: () => self._wysiwygRefreshAfterMaskChange(),
+          });
+        } catch (e) { console.warn('[wysiwyg] Table resize error:', e); }
+      }
     },
 
     // 整表块回写（增行/增列/行/列换位）。行数可能变 → 旧块表行号整体位移：

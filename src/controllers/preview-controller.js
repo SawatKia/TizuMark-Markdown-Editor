@@ -270,6 +270,12 @@
         RenderPost.applyCodeScrollOverflow(this.app.preview, { codeScroll: this.app.settings && this.app.settings.codeScroll });
         // 内置扩展的渲染后 DOM 钩子（如颜色预览色块）；扩展全关时为空操作
         if (typeof TMExtensions !== 'undefined') TMExtensions.decorateDom(this.app.preview);
+        // 表格列宽/行高拖拽 + 适应宽度/内容按钮（fork，table-resize.js）；尺寸是按标签页保存的视图状态
+        if (typeof TMTableResize !== 'undefined') {
+          try {
+            TMTableResize.attachAll(this.app.preview, { doc: this.app.activeTab, t: (k) => this.app.t(k) });
+          } catch (e) { console.warn('[preview] Table resize error:', e); }
+        }
 
         // 等待浏览器完成布局后再测量元素位置
         await nextFrame();
